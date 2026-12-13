@@ -38,20 +38,20 @@ A Student Directory correction must never cascade into an issued certificate. Ce
 A credential correction request is separate from a Student Directory correction request.
 
 1. ICT or the Institution Owner opens a request against a specific issued certificate.
-2. The request stores the original certificate ID and digest plus proposed corrected values and a reason.
+2. The request stores the original certificate ID and immutable digest, a complete proposed credential snapshot (including unchanged fields), and a reason. The server merges the user's changed fields with the current immutable certificate values so replacement matching cannot ignore unchanged identity fields.
 3. The Institution or Organization Owner approves or rejects the request.
 4. Approval authorizes a separate replacement issuance; it does not update the original certificate.
 5. The replacement must be issued through the existing issuance process and receives a new certificate row, certificate ID, verification key, issuance timestamp and digest.
-6. The original remains unchanged. Before linking the replacement, the institution must separately revoke the original with a meaningful reason. It remains visible as a revoked historical credential.
+6. The original remains unchanged. Before linking the replacement, the institution must separately revoke the original with a recorded revocation timestamp and a meaningful 10–1000-character reason. It remains visible as a revoked historical credential.
 7. The relationship between the correction request, original credential and replacement credential must be retained in the audit trail.
 
-A correction approval alone does not issue a replacement or revoke the original. The owner must issue the replacement through the normal issuance flow, revoke the original with a reason, and then link the two records.
+A correction approval alone does not issue a replacement or revoke the original. The owner must issue the replacement through the normal issuance flow, revoke the original with a recorded timestamp and reason of at least 10 characters, and then link the two records. The database compares all approved credential fields (including the unchanged student number and award date) against the replacement; timestamp-backed award dates are compared by calendar date.
 
 ## 5. Security boundaries
 
 - Authenticated clients cannot directly insert, update or delete Student Directory rows. Imports are committed by the existing privileged queue processor; approved corrections use a narrowly scoped owner-only database function.
 - Import state transitions are guarded by RLS: the uploader/authorized institution ICT can stage and submit; only the approved credential-issuer owner can approve and queue. Organization ICT roles do not bypass owner approval.
-- Correction decision functions verify the authenticated owner against the owning Organization row.
+- Correction decision functions verify the authenticated owner against the owning Organization row. Replacement linkage requires a documented original revocation and validates the full proposed credential snapshot, not only the fields the requester changed.
 - Request tables are tenant-scoped by RLS. Decisions are not client-editable.
 - Service-role keys remain server-only.
 - No existing certificates, roster records or student memberships are rewritten by this additive migration.
@@ -79,21 +79,21 @@ The guide contains 15 individually navigable clips, each exactly **5 seconds** (
 
 | Clip | Minimum duration | Screen / action | Narration / on-screen lesson |
 |---|---:|---|---|
-| 01 | 6 sec | Open Institution workspace and Student Directory | “VERITY keeps institutional student records separate from issued certificates.” |
-| 02 | 7 sec | Download the CSV or XLSX template | “Start with the official template and use accurate institutional records.” |
-| 03 | 8 sec | Select CSV or native XLSX and show the one-sheet validation preview | “VERITY checks CSV/XLSX fields, formats and duplicate student numbers before staging.” |
-| 04 | 7 sec | Show staged import batch and row summary | “Uploading only stages the batch. It does not commit or link students.” |
-| 05 | 7 sec | Sign in as ICT and submit batch for approval | “ICT submits the completed batch to the Institution Owner; organization owners submit through their own account.” |
-| 06 | 8 sec | Switch to Institution Owner and open awaiting-approval batch | “The approved issuer owner reviews the batch, validation results and row totals.” |
-| 07 | 6 sec | Owner selects Approve import | “Only the issuer owner can approve. ICT cannot approve its own upload.” |
-| 08 | 7 sec | Show approved batch moving into processing and results | “After approval, VERITY processes the batch and skips existing student-number matches.” |
-| 09 | 7 sec | Search for a student in Student Directory | “Find a student and compare the directory details with official evidence.” |
-| 10 | 8 sec | ICT opens Request correction and enters reason/proposed values | “ICT proposes a correction. The live student record remains unchanged while pending.” |
-| 11 | 8 sec | Owner compares original and proposed values, then approves/rejects | “The owning issuer approves or rejects the proposed directory correction. Every action is recorded.” |
-| 12 | 7 sec | Open an issued certificate and show locked details / verification | “An issued certificate is permanently locked. Directory edits never rewrite it.” |
-| 13 | 8 sec | Create a separate credential-correction request | “If a certificate is wrong, submit a separate request linked to the original credential.” |
-| 14 | 8 sec | Owner approves and show a new issuance screen | “Approval permits a separate issuance. Revoke the original with a reason; never edit it.” |
-| 15 | 8 sec | Verify original and replacement; show original revoked/superseded history if applicable | “Link the newly issued replacement only after revoking the original. Both certificates remain verifiable in the audit history.” |
+| 01 | 5 sec | Open Institution workspace and Student Directory | “VERITY keeps institutional student records separate from issued certificates.” |
+| 02 | 5 sec | Download the CSV or XLSX template | “Start with the official template and use accurate institutional records.” |
+| 03 | 5 sec | Select CSV or native XLSX and show the one-sheet validation preview | “VERITY checks CSV/XLSX fields, formats and duplicate student numbers before staging.” |
+| 04 | 5 sec | Show staged import batch and row summary | “Uploading only stages the batch. It does not commit or link students.” |
+| 05 | 5 sec | Sign in as ICT and submit batch for approval | “ICT submits the completed batch to the Institution Owner; organization owners submit through their own account.” |
+| 06 | 5 sec | Switch to Institution Owner and open awaiting-approval batch | “The approved issuer owner reviews the batch, validation results and row totals.” |
+| 07 | 5 sec | Owner selects Approve import | “Only the issuer owner can approve. ICT cannot approve its own upload.” |
+| 08 | 5 sec | Show approved batch moving into processing and results | “After approval, VERITY processes the batch and skips existing student-number matches.” |
+| 09 | 5 sec | Search for a student in Student Directory | “Find a student and compare the directory details with official evidence.” |
+| 10 | 5 sec | ICT opens Request correction and enters reason/proposed values | “ICT proposes a correction. The live student record remains unchanged while pending.” |
+| 11 | 5 sec | Owner compares original and proposed values, then approves/rejects | “The owning issuer approves or rejects the proposed directory correction. Every action is recorded.” |
+| 12 | 5 sec | Open an issued certificate and show locked details / verification | “An issued certificate is permanently locked. Directory edits never rewrite it.” |
+| 13 | 5 sec | Create a separate credential-correction request | “If a certificate is wrong, submit a separate request linked to the original credential.” |
+| 14 | 5 sec | Owner approves and show a new issuance screen | “Approval permits a separate issuance. Revoke the original with a reason; never edit it.” |
+| 15 | 5 sec | Verify original and replacement; show original revoked/superseded history if applicable | “Link the newly issued replacement only after revoking the original. Both certificates remain verifiable in the audit history.” |
 
 **Video production rules:** Every clip must show a real workflow state. Do not show a successful import before owner approval, do not show an Edit control on an issued certificate, and do not imply that approving a correction silently changes or automatically replaces the original credential. Keep the clips separate and individually navigable in the User Guide module.
 
