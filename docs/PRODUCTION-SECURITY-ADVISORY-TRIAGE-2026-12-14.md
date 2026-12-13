@@ -1,12 +1,12 @@
 # VERITY production security-advisor triage — 14 December 2026
 
 **Project:** `fnsnhasnjmvodkwmdqkc`  
-**Scope:** Read-only review of Supabase Security Advisor findings and PostgreSQL function privileges.  
-**No production configuration, schema, grants, or data were changed.**
+**Scope:** Supabase Security Advisor findings, PostgreSQL function privileges, and post-migration security review.  
+**Production DDL was applied only through the four approved additive migrations; no existing production rows were modified. No Auth configuration or broad grant changes were made.**
 
 ## Executive result
 
-The Supabase Security Advisor returned three categories of findings. Initial privilege and definition checks distinguish intentional, narrowly scoped API surfaces from inaccessible internal functions. This is a triage, not a claim that every function has undergone a complete penetration test.
+The post-migration Supabase checks report no critical findings. Warning-level findings include public and authenticated SECURITY DEFINER RPCs, leaked-password protection disabled, RLS initialization-plan performance, and multiple permissive policies. Initial privilege and definition checks distinguish intentional, narrowly scoped API surfaces from inaccessible internal functions. This is a triage, not a claim that every function has undergone a complete penetration test.
 
 ## 1. SECURITY DEFINER functions callable by anon (3)
 
@@ -20,11 +20,11 @@ All three are designed as public read endpoints and return only approved issuer 
 
 **Disposition:** This appears intentional for public certificate issuer display, the public organization directory, and the student signup institution selector. Do not revoke anonymous EXECUTE blindly: doing so would break those public product flows. Before release, retain regression tests that confirm hidden, pending, rejected, and unapproved organizations are not returned, and confirm the issuer endpoint reveals no graduate-private fields or certificate document path.
 
-## 2. SECURITY DEFINER functions callable by authenticated (11)
+## 2. SECURITY DEFINER functions callable by authenticated (15)
 
-The advisor identified 11 authenticated-callable SECURITY DEFINER function grants in total. This count includes the three public functions listed above, which are callable by both `anon` and `authenticated`. The remaining **eight authenticated-only** functions are not executable by `anon`. A read-only catalog check confirmed all 11 authenticated-callable functions pin `search_path` to the empty string. It also confirmed that each of the eight authenticated-only functions contains an `auth.uid()` check; the three public read functions intentionally do not require a signed-in user and instead enforce approved/visible organization filters.
+The advisor now identifies 15 authenticated-callable SECURITY DEFINER functions in total. This count includes the three public functions listed above, which are callable by both `anon` and `authenticated`. The remaining **12 authenticated-only** functions are not executable by `anon`. The four new functions introduced by the approved migrations are `verity_has_approved_credential_issuer(text)`, `verity_decide_student_roster_correction(text,text,text)`, `verity_decide_credential_correction(text,text,text)`, and `verity_link_credential_replacement(text,text)`. A read-only catalog check confirmed these four pin an empty `search_path`, are not executable by `anon`, and require the authenticated user's identity to satisfy the approved issuer/owner/staff conditions. The three public read functions intentionally do not require a signed-in user and instead enforce approved/visible organization filters.
 
-The eight authenticated-only functions cover graduate roster activation, membership requests, issuer-scoped certificate verification, roster/recovery management, and organization directory visibility. The three public read functions are also executable by authenticated users, as expected.
+The 12 authenticated-only functions cover graduate roster activation, membership requests, issuer-scoped certificate verification, roster/recovery management, organization directory visibility, and the new owner-approved correction workflows. The four new functions are owner/issuer scoped and use the original credential digest, revocation reason/timestamp, and replacement-record matching checks. The three public read functions are also executable by authenticated users, as expected.
 
 **Disposition:** These functions are application RPC entry points and require SECURITY DEFINER where they perform narrowly authorized writes or read tenant-protected data that would otherwise be hidden by RLS. The advisor warning alone is not evidence that access should be removed. Existing authorization predicates still need per-function negative tests (wrong tenant, wrong role, wrong capability, inactive staff, revoked membership, stale token, and replayed recovery/correction request) before the release gate is closed.
 
@@ -51,6 +51,12 @@ Supabase Auth leaked-password protection is disabled. Enabling it is a productio
 
 **Disposition:** Keep as an explicit release-hardening item for owner approval. Do not change Auth settings as part of this feature-branch work without approval. If enabled later, test signup and password-change UX and confirm the configured plan supports the feature.
 
+## Additional warning-level findings
+
+- Five RLS policies use an auth function in a row-by-row expression where a scalar subquery can improve query planning. This is a performance advisory, not a row-access bypass.
+- Ten tables have multiple permissive policies. Review them individually when changing access; do not collapse or remove policies just to silence the linter.
+- Supabase Security, Performance, and Health check coverage is complete. The critical-severity query returned no findings.
+
 ## Release gate
 
 - Add or retain negative tests for all public directory and issuer endpoints.
@@ -61,4 +67,4 @@ Supabase Auth leaked-password protection is disabled. Enabling it is a productio
 
 ## Change boundary
 
-This report records read-only inspection only. No production DDL/DML, grant changes, Auth settings changes, migration repair, merge to `main`, or deployment was performed.
+The four additive production migrations are applied and recorded in the live migration ledger. No existing production data rows were updated, deleted, or backfilled. No Auth settings, existing client grants, or broad RLS policies were changed. PR #20 remains open and draft while the latest post-migration filename-alignment CI run completes; Render remains on `main` and has not deployed the feature branch.
