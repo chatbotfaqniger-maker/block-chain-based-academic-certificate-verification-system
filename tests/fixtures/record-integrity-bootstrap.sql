@@ -24,7 +24,9 @@ CREATE TABLE public."Certificate" (
   qualification text,
   classification text,
   "awardDate" date,
-  status text NOT NULL CHECK (status IN ('ACTIVE','REVOKED'))
+  status text NOT NULL CHECK (status IN ('ACTIVE','REVOKED')),
+  "revokedAt" timestamptz,
+  "revokeReason" text
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON public."AuditEvent", public."Certificate" TO service_role, authenticated;
 ALTER TABLE public."AuditEvent" ENABLE ROW LEVEL SECURITY;
