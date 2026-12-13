@@ -56,10 +56,10 @@ BEGIN
  SET "contentHash"=repeat('b',64),"updatedAt"=now()
  WHERE "draftId"='50000000-0000-4000-8000-000000000005' AND "chunkIndex"=0;
  IF NOT FOUND THEN RAISE EXCEPTION 'Uploader cannot update a saved draft chunk'; END IF;
-END $;
+END $$;
 
 -- Manifest chunk counts must match the declared row count.
-DO $
+DO $$
 BEGIN
  BEGIN
   INSERT INTO public."StudentRosterImportDraft"(
@@ -71,7 +71,7 @@ BEGIN
   RAISE EXCEPTION 'An inconsistent draft manifest was unexpectedly accepted';
  EXCEPTION WHEN check_violation THEN NULL;
  END;
-END $;
+END $$;
 
 -- Chunk hashes must be valid lowercase SHA-256 hex.
 INSERT INTO public."StudentRosterImportDraft"(
@@ -80,7 +80,7 @@ INSERT INTO public."StudentRosterImportDraft"(
  '52000000-0000-4000-8000-000000000005','org-draft',
  '60000000-0000-4000-8000-000000000006','hash-check.xlsx',1,1,'DRAFT'
 );
-DO $
+DO $$
 BEGIN
  BEGIN
   INSERT INTO public."StudentRosterImportDraftChunk"(
@@ -93,7 +93,7 @@ BEGIN
   RAISE EXCEPTION 'A malformed SHA-256 draft chunk hash was unexpectedly accepted';
  EXCEPTION WHEN check_violation THEN NULL;
  END;
-END $;
+END $$;
 RESET ROLE;
 
 -- Another authorized issuer user cannot read or edit the uploader's draft.
