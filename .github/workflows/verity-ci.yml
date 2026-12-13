@@ -357,7 +357,7 @@ jobs:
       - name: Restore authorized document access for scanner-deferred launch
         env:
           PGPASSWORD: verity-ci-only
-        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261126130000_restore_authorized_document_access_before_scanner.sql
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261214140000_restore_authorized_document_access_before_scanner.sql
       - name: Assert private storage, tenant isolation and graduate-consent access
         env:
           PGPASSWORD: verity-ci-only
