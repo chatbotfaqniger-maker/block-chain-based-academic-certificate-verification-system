@@ -14,14 +14,14 @@
 
 ## Production migration ledger and current schema
 
-The live production migration ledger now contains **75 applied entries**. Its latest entry is:
+The live production migration ledger now contains **82 applied entries** (refreshed read-only inventory on 14 December). Its latest entry is:
 
 - Ledger version: `20261213113950`
 - Ledger name: `20261213124000_require_clean_certificate_documents_for_all_non_admin_reads`
 
 The current production schema confirms:
 
-- `CertificateDocument` and `CertificateDocumentScanJob` exist, but both currently contain **zero rows**.
+- `StudentRoster`, `StudentRosterImport`, and `StudentImportChunk` currently contain **zero rows**. `Certificate` contains one row and `CertificateLedger` contains one row. `CertificateDocument` and `CertificateDocumentScanJob` both contain **zero rows**.
 - The `CertificateDocument` RLS policy `verity_document_read_scoped` requires `scanStatus = 'CLEAN'` for every non-admin read.
 - The private Storage policy `verity_private_certificate_read` also requires `scanStatus = 'CLEAN'`.
 - A separate Storage policy, `verity_storage_granted_verifier_read`, still allows a verifier with an approved, unexpired graduate-consent grant and approved `VERIFY_CREDENTIALS` capability to read the object; that separate policy does not check scan status. This means the metadata and Storage paths currently enforce different scan gates.
