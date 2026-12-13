@@ -24,8 +24,9 @@ BEGIN
  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public."StudentRosterImportDraftChunk"'::regclass) THEN
    RAISE EXCEPTION 'RLS is not enabled for roster draft chunks';
  END IF;
- IF has_table_privilege('anon','public."StudentRosterImportDraft"','SELECT') THEN
-   RAISE EXCEPTION 'Anonymous users can read persistent roster drafts';
+ IF has_table_privilege('anon','public."StudentRosterImportDraft"','SELECT')
+    OR has_table_privilege('anon','public."StudentRosterImportDraftChunk"','SELECT') THEN
+   RAISE EXCEPTION 'Anonymous users can read persistent roster drafts or chunks';
  END IF;
 END $$;
 
