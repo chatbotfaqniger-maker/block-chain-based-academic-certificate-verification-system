@@ -89,8 +89,14 @@ END $$;
 -- Credential correction approval never changes the original certificate row.
 SET request.jwt.claim.role='service_role';
 SET ROLE service_role;
-INSERT INTO public."Certificate"(id,"certificateId",digest,"organizationId","studentName",status)
-VALUES ('cert-original','VRT-ORIGINAL',repeat('b',64),'org-integrity','Ada Example','ACTIVE');
+INSERT INTO public."Certificate"(
+ id,"certificateId",digest,"organizationId","studentName","studentNumber",institution,faculty,department,
+ programme,qualification,classification,"awardDate",status
+) VALUES (
+ 'cert-original','VRT-ORIGINAL',repeat('b',64),'org-integrity','Ada Example','CS/001',
+ 'Integrity Test Institution','Science','Computer Science','Computing','BSc Computer Science',NULL,
+ timestamp '2026-10-15 00:00:00','ACTIVE'
+);
 RESET ROLE;
 
 SET request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
@@ -120,9 +126,16 @@ END $$;
 SET request.jwt.claim.role='service_role';
 SET ROLE service_role;
 UPDATE public."Certificate" SET status='REVOKED' WHERE id='cert-original';
-INSERT INTO public."Certificate"(id,"certificateId",digest,"organizationId","studentName",status)
-VALUES ('cert-wrong','VRT-WRONG',repeat('d',64),'org-integrity','Unrelated Student','ACTIVE'),
-       ('cert-replacement','VRT-REPLACEMENT',repeat('c',64),'org-integrity','Ada Corrected','ACTIVE');
+INSERT INTO public."Certificate"(
+ id,"certificateId",digest,"organizationId","studentName","studentNumber",institution,faculty,department,
+ programme,qualification,classification,"awardDate",status
+) VALUES
+ ('cert-wrong','VRT-WRONG',repeat('d',64),'org-integrity','Ada Corrected','CS/999',
+  'Integrity Test Institution','Science','Computer Science','Computing','BSc Computer Science',NULL,
+  timestamp '2026-10-15 00:00:00','ACTIVE'),
+ ('cert-replacement','VRT-REPLACEMENT',repeat('c',64),'org-integrity','Ada Corrected','CS/001',
+  'Integrity Test Institution','Science','Computer Science','Computing','BSc Computer Science',NULL,
+  timestamp '2026-10-15 00:00:00','ACTIVE');
 RESET ROLE;
 
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000002';
