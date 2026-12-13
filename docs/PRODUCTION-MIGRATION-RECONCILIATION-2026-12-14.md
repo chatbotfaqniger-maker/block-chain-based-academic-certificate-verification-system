@@ -79,3 +79,10 @@ Before any production rollout:
 ## Release controls
 
 PR #20 remains a draft. The production migration, migration repair, merge to `main`, and deployment remain separate actions requiring the user's explicit approval. No paid Supabase branch is needed; use PostgreSQL service containers in GitHub Actions for migration fixtures.
+
+
+## Additional integrity hardening — 14 December 2026
+
+- Replacement linkage now requires the original certificate to have `status='REVOKED'`, a non-null `revokedAt`, and a meaningful `revokeReason` of 10–1000 characters. The regression fixture explicitly proves that a status-only revocation is insufficient before testing a valid documented revocation and replacement-value matching.
+- Persistent roster draft manifests now enforce `totalChunks = ceil(totalRows / 100)` at the database layer. Draft chunk hashes must be lowercase 64-character SHA-256 hex. Tests cover inconsistent manifests, malformed hashes, and cross-uploader chunk isolation.
+- Workflow #759 (run `49179242737`) was triggered for these additional changes and must finish successfully before this branch head can be treated as CI-validated.
