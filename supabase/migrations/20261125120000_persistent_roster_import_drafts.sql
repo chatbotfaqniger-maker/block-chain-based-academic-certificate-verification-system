@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS public."StudentRosterImportDraft" (
   "createdBy" text NOT NULL REFERENCES public."User"(id),
   "fileName" text NOT NULL CHECK (length("fileName") BETWEEN 1 AND 180),
   "totalRows" integer NOT NULL DEFAULT 0 CHECK ("totalRows" BETWEEN 0 AND 50000),
-  "totalChunks" integer NOT NULL DEFAULT 0 CHECK ("totalChunks" BETWEEN 0 AND 500),
+  "totalChunks" integer NOT NULL DEFAULT 0
+    CHECK ("totalChunks" BETWEEN 0 AND 500)
+    CHECK ("totalChunks" = ceil("totalRows"::numeric / 100)::integer),
   revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
   status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','CONVERTED','ABANDONED')),
   "createdAt" timestamptz NOT NULL DEFAULT now(),
