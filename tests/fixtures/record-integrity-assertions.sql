@@ -98,7 +98,8 @@ SET request.jwt.claim.role='authenticated';
 SET ROLE authenticated;
 INSERT INTO public."CredentialCorrectionRequest"(id,"organizationId","certificateRowId","certificateId","originalDigest","proposedRecord",reason,"requestedBy")
 VALUES ('credential-correction','org-integrity','cert-original','VRT-ORIGINAL',repeat('b',64),
- '{"studentName":"Ada Corrected"}'::jsonb,'Correct award record based on official Senate evidence','10000000-0000-4000-8000-000000000001');
+ '{"studentName":"Ada Corrected","studentNumber":"CS/001","institution":"Integrity Test Institution","faculty":"Science","department":"Computer Science","programme":"Computing","qualification":"BSc Computer Science","classification":null,"awardDate":"2026-10-15"}'::jsonb,
+ 'Correct award record based on official Senate evidence','10000000-0000-4000-8000-000000000001');
 RESET ROLE;
 
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000002';
