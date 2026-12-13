@@ -8,7 +8,7 @@
 ## Current verification
 
 - Feature-branch workflow #697 (run `45833473021`) completed successfully with **10/10 jobs passed** before the latest metadata-policy test enhancement.
-- The metadata-policy enhancement is now on the feature branch. Its new workflow run is #719 (run `49177735613`), queued at the time of this report. Do not treat the new test as passed until that run completes.
+- The metadata-policy enhancement is now on the feature branch. Workflow #719 (run `49177735613`) has also completed successfully with **10/10 jobs passed**, including the expanded document metadata and private-object authorization assertions.
 - No production DDL/DML, migration repair, merge to `main`, or Render deployment has been performed.
 - No paid Supabase development branch was created.
 
