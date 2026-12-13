@@ -51,6 +51,54 @@ AS $$ SELECT EXISTS (
   WHERE c."organizationId"=p_org AND c.capability=p_capability AND c.status='APPROVED'
 ) $$;
 
+
+ALTER TABLE public."CertificateDocument" ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "verity_document_read_scoped" ON public."CertificateDocument"
+FOR SELECT TO authenticated
+USING (
+  (SELECT private.is_admin())
+  OR (
+    "scanStatus"='CLEAN'
+    AND (
+      EXISTS (
+        SELECT 1 FROM public."Organization" o
+        JOIN public."Certificate" c ON c.id="CertificateDocument"."certificateId"
+        WHERE o.id="CertificateDocument"."organizationId"
+          AND c.id="CertificateDocument"."certificateId"
+          AND c."organizationId"=o.id
+          AND o."ownerId"=(SELECT auth.uid())::text
+          AND o.status='APPROVED'
+      )
+      OR EXISTS (
+        SELECT 1 FROM public."Certificate" c
+        WHERE c.id="CertificateDocument"."certificateId"
+          AND c."organizationId"="CertificateDocument"."organizationId"
+          AND c."graduateId"=(SELECT auth.uid())::text
+      )
+      OR (
+        private.is_active_org_staff("organizationId",'documents:download')
+        AND EXISTS (
+          SELECT 1 FROM public."Certificate" c
+          WHERE c.id="CertificateDocument"."certificateId"
+            AND c."organizationId"="CertificateDocument"."organizationId"
+        )
+      )
+      OR EXISTS (
+        SELECT 1 FROM public."CertificateAccessGrant" g
+        JOIN public."Organization" o ON o.id=g."organizationId"
+        JOIN public."Certificate" c ON c.id="CertificateDocument"."certificateId"
+        WHERE g."certificateId"="CertificateDocument"."certificateId"
+          AND c."organizationId"="CertificateDocument"."organizationId"
+          AND g.status='APPROVED' AND g."expiresAt">now()
+          AND c.status='ACTIVE'
+          AND o."ownerId"=(SELECT auth.uid())::text
+          AND o.status='APPROVED'
+          AND private.verity_organization_has_capability(o.id,'VERIFY_CREDENTIALS')
+      )
+    )
+  )
+);
+
 CREATE TABLE storage.objects (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, bucket_id text NOT NULL, name text NOT NULL);
 CREATE FUNCTION storage.foldername(p_name text) RETURNS text[]
 LANGUAGE sql IMMUTABLE
