@@ -35,7 +35,7 @@ The merge base remains `9f39e6b150870930ff9da4ab12b2d8147286fd19`.
 Since that merge base, `main` has advanced by **16 commits** while the feature branch has not incorporated them. The main-only diff contains:
 
 - 15 scanner lifecycle/security migrations, including scan-job queueing, scan provenance, service-role-only completion, stale-job recovery, scan-state guards, and clean-only metadata reads.
-- A small `server/index.js` change.
+- Two `server/index.js` guards (at the certificate-document download and preview paths) that return HTTP 423 until a genuine `CLEAN` scan result exists. These exact two lines are not present on the feature branch and must not be reintroduced for the agreed scanner-deferred launch.
 
 The latest main commit is `5c6666c5b4d4c1cd8f6a278ee3abc43c558189f2` and introduces the clean-only `CertificateDocument` metadata policy. These commits are not a harmless two-commit drift. Do not blindly merge or rebase them into the scanner-deferred launch branch, and do not reintroduce API-level HTTP 423 gates while scanning remains deferred.
 
