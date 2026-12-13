@@ -56,7 +56,44 @@ BEGIN
  SET "contentHash"=repeat('b',64),"updatedAt"=now()
  WHERE "draftId"='50000000-0000-4000-8000-000000000005' AND "chunkIndex"=0;
  IF NOT FOUND THEN RAISE EXCEPTION 'Uploader cannot update a saved draft chunk'; END IF;
-END $$;
+END $;
+
+-- Manifest chunk counts must match the declared row count.
+DO $
+BEGIN
+ BEGIN
+  INSERT INTO public."StudentRosterImportDraft"(
+   id,"organizationId","createdBy","fileName","totalRows","totalChunks",status
+  ) VALUES (
+   '51000000-0000-4000-8000-000000000005','org-draft',
+   '60000000-0000-4000-8000-000000000006','invalid-manifest.xlsx',101,1,'DRAFT'
+  );
+  RAISE EXCEPTION 'An inconsistent draft manifest was unexpectedly accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+END $;
+
+-- Chunk hashes must be valid lowercase SHA-256 hex.
+INSERT INTO public."StudentRosterImportDraft"(
+ id,"organizationId","createdBy","fileName","totalRows","totalChunks",status
+) VALUES (
+ '52000000-0000-4000-8000-000000000005','org-draft',
+ '60000000-0000-4000-8000-000000000006','hash-check.xlsx',1,1,'DRAFT'
+);
+DO $
+BEGIN
+ BEGIN
+  INSERT INTO public."StudentRosterImportDraftChunk"(
+   "draftId","organizationId","chunkIndex",rows,"contentHash","updatedBy"
+  ) VALUES (
+   '52000000-0000-4000-8000-000000000005','org-draft',0,
+   '[{"rowNumber":2,"studentNumber":"CS/004","fullName":"Hash Check","email":"","faculty":"Science","department":"Computer Science","programme":"Computer Science","qualification":"BSc","classification":"","awardDate":null,"academicSession":"2025/2026"}]'::jsonb,
+   repeat('z',64),'60000000-0000-4000-8000-000000000006'
+  );
+  RAISE EXCEPTION 'A malformed SHA-256 draft chunk hash was unexpectedly accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+END $;
 RESET ROLE;
 
 -- Another authorized issuer user cannot read or edit the uploader's draft.
@@ -68,6 +105,10 @@ BEGIN
  IF (SELECT count(*) FROM public."StudentRosterImportDraft"
      WHERE id='50000000-0000-4000-8000-000000000005')<>0 THEN
    RAISE EXCEPTION 'A different issuer account can read another uploader draft';
+ END IF;
+ IF (SELECT count(*) FROM public."StudentRosterImportDraftChunk"
+     WHERE "draftId"='50000000-0000-4000-8000-000000000005')<>0 THEN
+   RAISE EXCEPTION 'A different issuer account can read another uploader draft chunk';
  END IF;
 END $$;
 RESET ROLE;
