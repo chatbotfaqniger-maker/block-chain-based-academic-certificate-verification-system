@@ -83,6 +83,8 @@ PR #20 remains a draft. The production migration, migration repair, merge to `ma
 
 ## Additional integrity hardening — 14 December 2026
 
-- Replacement linkage now requires the original certificate to have `status='REVOKED'`, a non-null `revokedAt`, and a meaningful `revokeReason` of 10–1000 characters. The regression fixture explicitly proves that a status-only revocation is insufficient before testing a valid documented revocation and replacement-value matching.
+- Replacement linkage now requires the original certificate to have `status='REVOKED'`, a non-null `revokedAt`, and a meaningful `revokeReason` of 10–1000 characters. The revoke API enforces the same 10–1000-character range. Tests prove a status-only revocation is insufficient.
+- Credential correction requests now store a complete proposed credential snapshot, including unchanged identity fields. The replacement link verifies all fields, normalizes optional classification values, and compares timestamp-backed award dates by calendar date. Tests reject partial snapshots and a replacement with a mismatched unchanged student number.
 - Persistent roster draft manifests now enforce `totalChunks = ceil(totalRows / 100)` at the database layer. Draft chunk hashes must be lowercase 64-character SHA-256 hex. Tests cover inconsistent manifests, malformed hashes, and cross-uploader chunk isolation.
-- Workflow #759 (run `49179242737`) was triggered for these additional changes and must finish successfully before this branch head can be treated as CI-validated.
+- The User Guide policy table is aligned to exactly 15 clips of five seconds each (75 seconds total).
+- Workflow #768 (run `49179492501`) was triggered before the latest credential-snapshot test changes. The current head must receive a fresh successful CI run before it can be treated as validated.
