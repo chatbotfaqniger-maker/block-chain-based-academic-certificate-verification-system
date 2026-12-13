@@ -488,7 +488,9 @@ BEGIN
      OR v_original."certificateId" IS DISTINCT FROM v_request."certificateId" THEN
     RAISE EXCEPTION 'The original issued certificate no longer matches the correction request';
   END IF;
-  IF v_original.status::text <> 'REVOKED' THEN
+  IF v_original.status::text <> 'REVOKED'
+     OR v_original."revokedAt" IS NULL
+     OR length(btrim(coalesce(v_original."revokeReason",''))) NOT BETWEEN 10 AND 1000 THEN
     RAISE EXCEPTION 'Revoke the original credential with a documented reason before linking its replacement';
   END IF;
   IF v_replacement.id IS NULL OR v_replacement."organizationId" IS DISTINCT FROM v_request."organizationId"
