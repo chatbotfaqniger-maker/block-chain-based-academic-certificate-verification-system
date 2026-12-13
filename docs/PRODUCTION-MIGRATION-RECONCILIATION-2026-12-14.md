@@ -65,7 +65,7 @@ The following four feature migrations are absent from the inspected production s
 3. `20261125120000_persistent_roster_import_drafts.sql` — uploader-owned, expiring draft tables. This migration depends on the approved-issuer helper introduced by step 2 and must follow it.
 4. Scanner-deferred document access migration — must run after the currently applied clean-only policies so it deliberately restores the agreed initial-launch access model.
 
-The current scanner-deferred migration filename uses version `20261126130000`, which is earlier than the latest production ledger version `20261213113950`. **Do not apply it as-is or use migration repair.** After reconciling the feature branch with the current main source, generate a correctly ordered migration using the Supabase CLI migration generator, then re-run the full PostgreSQL fixture and migration-history checks. Do not invent or manually repair a migration ledger version.
+The current scanner-deferred migration filename uses version `20261214140000`, which is earlier than the latest production ledger version `20261213113950`. **Do not apply it as-is or use migration repair.** After reconciling the feature branch with the current main source, generate a correctly ordered migration using the Supabase CLI migration generator, then re-run the full PostgreSQL fixture and migration-history checks. Do not invent or manually repair a migration ledger version.
 
 Before any production rollout:
 - Recover and verify exact SQL source for all production ledger entries with timestamp/source drift.
