@@ -388,7 +388,13 @@ CREATE TABLE IF NOT EXISTS public."CredentialCorrectionRequest" (
   "certificateRowId" text NOT NULL REFERENCES public."Certificate"(id) ON DELETE RESTRICT,
   "certificateId" text NOT NULL,
   "originalDigest" text NOT NULL CHECK ("originalDigest" ~ '^[a-f0-9]{64}$'),
-  "proposedRecord" jsonb NOT NULL CHECK (jsonb_typeof("proposedRecord")='object'),
+  "proposedRecord" jsonb NOT NULL CHECK (
+    jsonb_typeof("proposedRecord")='object'
+    AND "proposedRecord" ?& ARRAY[
+      'studentName','studentNumber','institution','faculty','department',
+      'programme','qualification','classification','awardDate'
+    ]
+  ),
   reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 10 AND 1000),
   status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','REISSUED')),
   "requestedBy" text NOT NULL REFERENCES public."User"(id),
@@ -506,8 +512,8 @@ BEGIN
      OR (v_request."proposedRecord" ? 'department' AND v_replacement.department IS DISTINCT FROM NULLIF(v_request."proposedRecord"->>'department',''))
      OR (v_request."proposedRecord" ? 'programme' AND v_replacement.programme IS DISTINCT FROM NULLIF(v_request."proposedRecord"->>'programme',''))
      OR (v_request."proposedRecord" ? 'qualification' AND v_replacement.qualification IS DISTINCT FROM NULLIF(v_request."proposedRecord"->>'qualification',''))
-     OR (v_request."proposedRecord" ? 'classification' AND v_replacement.classification IS DISTINCT FROM NULLIF(v_request."proposedRecord"->>'classification',''))
-     OR (v_request."proposedRecord" ? 'awardDate' AND v_replacement."awardDate"::text IS DISTINCT FROM v_request."proposedRecord"->>'awardDate') THEN
+     OR NULLIF(v_replacement.classification,'') IS DISTINCT FROM NULLIF(v_request."proposedRecord"->>'classification','')
+     OR v_replacement."awardDate"::date::text IS DISTINCT FROM v_request."proposedRecord"->>'awardDate' THEN
     RAISE EXCEPTION 'Replacement credential does not match the approved correction values';
   END IF;
   UPDATE public."CredentialCorrectionRequest" SET status='REISSUED',
