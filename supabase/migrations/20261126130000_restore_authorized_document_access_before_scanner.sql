@@ -3,6 +3,8 @@
 -- approved-verifier authorization. Do not claim that an unscanned document is CLEAN.
 -- SHA-256 integrity verification remains mandatory in the application download/preview paths.
 
+begin;
+
 -- Restore the CertificateDocument metadata read path as well. The current
 -- production policy also gates non-admin metadata reads on CLEAN, which would
 -- leave authorized users unable to obtain the private storage path at launch.
@@ -56,8 +58,6 @@ using (
     )
   )
 );
-
-begin;
 
 drop policy if exists verity_private_certificate_read on storage.objects;
 create policy verity_private_certificate_read
