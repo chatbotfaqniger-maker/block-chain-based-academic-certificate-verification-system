@@ -22,12 +22,11 @@ All three are designed as public read endpoints and return only approved issuer 
 
 ## 2. SECURITY DEFINER functions callable by authenticated (11)
 
-The advisor identified 11 authenticated-callable SECURITY DEFINER functions. A read-only catalog check confirmed all 11:
+The advisor identified 11 authenticated-callable SECURITY DEFINER function grants in total. This count includes the three public functions listed above, which are callable by both `anon` and `authenticated`. The remaining **eight authenticated-only** functions are not executable by `anon`. A read-only catalog check confirmed all 11 authenticated-callable functions:
 - pin `search_path` to the empty string;
-- are not executable by `anon`;
 - contain an `auth.uid()` check in the function body.
 
-The inspected functions cover graduate roster activation, membership requests, issuer-scoped certificate verification, roster/recovery management, and organization directory visibility. The three public read functions are also executable by authenticated users, as expected.
+The eight authenticated-only functions cover graduate roster activation, membership requests, issuer-scoped certificate verification, roster/recovery management, and organization directory visibility. The three public read functions are also executable by authenticated users, as expected.
 
 **Disposition:** These functions are application RPC entry points and require SECURITY DEFINER where they perform narrowly authorized writes or read tenant-protected data that would otherwise be hidden by RLS. The advisor warning alone is not evidence that access should be removed. Existing authorization predicates still need per-function negative tests (wrong tenant, wrong role, wrong capability, inactive staff, revoked membership, stale token, and replayed recovery/correction request) before the release gate is closed.
 
