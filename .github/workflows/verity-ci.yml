@@ -166,7 +166,7 @@ jobs:
       - name: Apply certificate design and digitisation migration
         env:
           PGPASSWORD: verity-ci-only
-        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261124110000_institution_certificate_design_and_digitization.sql
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261213235253_institution_certificate_design_and_digitization.sql
       - name: Verify tenant isolation, template constraints and digitisation-case controls
         env:
           PGPASSWORD: verity-ci-only
@@ -315,11 +315,11 @@ jobs:
       - name: Apply owner approval and correction migration
         env:
           PGPASSWORD: verity-ci-only
-        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261125100000_owner_approved_roster_and_credential_corrections.sql
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261213235302_owner_approved_roster_and_credential_corrections.sql
       - name: Apply persistent roster draft migration
         env:
           PGPASSWORD: verity-ci-only
-        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261125120000_persistent_roster_import_drafts.sql
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261213235306_persistent_roster_import_drafts.sql
       - name: Verify uploader-owned persistent drafts and chunk isolation
         env:
           PGPASSWORD: verity-ci-only
@@ -357,7 +357,7 @@ jobs:
       - name: Restore authorized document access for scanner-deferred launch
         env:
           PGPASSWORD: verity-ci-only
-        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261214140000_restore_authorized_document_access_before_scanner.sql
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f supabase/migrations/20261213235310_restore_authorized_document_access_before_scanner.sql
       - name: Assert private storage, tenant isolation and graduate-consent access
         env:
           PGPASSWORD: verity-ci-only
