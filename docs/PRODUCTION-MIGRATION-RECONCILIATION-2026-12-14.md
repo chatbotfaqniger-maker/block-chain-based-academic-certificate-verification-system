@@ -7,26 +7,51 @@
 
 ## Current verification
 
-- Feature-branch workflow #697 (run `45833473021`) completed successfully with **10/10 jobs passed** before the latest metadata-policy test enhancement.
-- The metadata-policy enhancement is now on the feature branch. Workflow #719 (run `49177735613`) has also completed successfully with **10/10 jobs passed**, including the expanded document metadata and private-object authorization assertions.
-- No production DDL/DML, migration repair, merge to `main`, or Render deployment has been performed.
-- No paid Supabase development branch was created.
+- Feature-branch CI run #791 (run `49180674904`) passed **10/10 jobs** on commit `956f0911b2d4afad2073b8129f9b665e9784214a`.
+- Production migration approval was received on 14 December 2026. Four reviewed migrations have now been applied successfully to Supabase through the migration API.
+- The four migration entries were reconciled into the repository using the exact production ledger versions. The renamed files and CI workflow references are on the feature branch.
+- A fresh CI run (run `49181482458`) for the migration-filename reconciliation commit `59f68c41a6ac2bab9777d0344fb48e1892aa76d7` is queued; do not treat this latest head as CI-passed until all jobs complete.
+- No production data rows were modified or backfilled by these schema migrations. The existing certificate and ledger records remain intact.
+- PR #20 remains open and draft while the final post-migration CI run completes. Render production remains on `main`; no deployment of PR #20 has been triggered.
+- No paid Supabase branch was created.
 
 ## Production migration ledger and current schema
 
-The live production migration ledger now contains **82 applied entries** (refreshed read-only inventory on 14 December). Its latest entry is:
+The live production migration ledger now contains **86 applied entries**. Its latest entries are:
 
-- Ledger version: `20261213113950`
-- Ledger name: `20261213124000_require_clean_certificate_documents_for_all_non_admin_reads`
+| Ledger version | Migration name |
+|---|---|
+| `20261213235253` | `20261124110000_institution_certificate_design_and_digitization` |
+| `20261213235302` | `20261125100000_owner_approved_roster_and_credential_corrections` |
+| `20261213235306` | `20261125120000_persistent_roster_import_drafts` |
+| `20261213235310` | `20261214140000_restore_authorized_document_access_before_scanner` |
 
-The current production schema confirms:
+The previous production entry `20261213113950` remains the clean-only document policy migration. Its live policy effect was inspected before applying the launch-policy correction.
 
-- `StudentRoster`, `StudentRosterImport`, and `StudentImportChunk` currently contain **zero rows**. `Certificate` contains one row and `CertificateLedger` contains one row. `CertificateDocument` and `CertificateDocumentScanJob` both contain **zero rows**.
-- The `CertificateDocument` RLS policy `verity_document_read_scoped` requires `scanStatus = 'CLEAN'` for every non-admin read.
-- The private Storage policy `verity_private_certificate_read` also requires `scanStatus = 'CLEAN'`.
-- A separate Storage policy, `verity_storage_granted_verifier_read`, still allows a verifier with an approved, unexpired graduate-consent grant and approved `VERIFY_CREDENTIALS` capability to read the object; that separate policy does not check scan status. This means the metadata and Storage paths currently enforce different scan gates.
-- The production roster tables and policy names match the expected base objects for the owner-approval migration. Existing import batches use legacy statuses and the migration explicitly expands the status constraint while preserving the existing statuses.
-- Production does not yet contain `StudentRosterCorrectionRequest`, `CredentialCorrectionRequest`, `StudentRosterImportDraft`, `StudentRosterImportDraftChunk`, `InstitutionCertificateTemplate`, or `CertificateDigitizationCase`. The associated owner-approval columns are also absent.
+The four applied migrations created all six intended tables:
+- `StudentRosterCorrectionRequest`
+- `CredentialCorrectionRequest`
+- `StudentRosterImportDraft`
+- `StudentRosterImportDraftChunk`
+- `InstitutionCertificateTemplate`
+- `CertificateDigitizationCase`
+
+All six tables have RLS enabled. The six owner-approval columns were added to `StudentRosterImport`. The four correction/issuer RPC functions are present.
+
+Production row counts after rollout:
+- `StudentRoster`: 0
+- `StudentRosterImport`: 0
+- `StudentImportChunk`: 0
+- `Certificate`: 1
+- `CertificateLedger`: 1
+- `CertificateDocument`: 0
+- `CertificateDocumentScanJob`: 0
+
+The schema changes preserved the existing one certificate and one ledger record. No roster or import rows existed to migrate.
+
+The live `CertificateDocument` metadata policy and private Storage read policy no longer require `scanStatus='CLEAN'`. The separate `verity_storage_granted_verifier_read` policy remains in place. The document metadata policy continues to enforce admin, approved issuer owner, linked graduate, active staff with `documents:download`, and approved/unexpired graduate-consented verifier authorization. The private bucket and object path/tenant binding remain enforced. A verification query confirmed no `CLEAN` labels were added to any document; the table currently contains zero documents.
+
+The existing production migration row for the clean-only policy uses version `20261213113950` and name `20261213124000_require_clean_certificate_documents_for_all_non_admin_reads`. The source file is present on main (blob SHA `1008f20b37d7e75979d6cb4b665e5477012f93b1`) and the matching deployment commit was `5c6666c5b4d4c1cd8f6a278ee3abc43c558189f2`. Its commit timestamp is consistent with the UTC+1 filename convention. The database policy definition also matches the intended clean-only effect. The ledger itself has no SQL checksum, so this remains source/effect corroboration rather than a cryptographic proof of the executed SQL bytes. No migration repair was used.
 
 ## Main/feature branch divergence
 
@@ -57,29 +82,44 @@ The document-access PostgreSQL fixture now models the current clean-only metadat
 
 **Important:** Removing the scan gate does not label files clean. Malware scanning remains a future capability. File signature/type and size validation plus SHA-256 integrity verification remain required; they are not antivirus scanning.
 
-## Migration dependency and ordering plan
+## Migration execution and source alignment
 
-The following four feature migrations are absent from the inspected production schema and remain candidates for controlled rollout:
+The four migrations were applied sequentially after read-only inspection of the production base schema and policies:
 
-1. `20261124110000_institution_certificate_design_and_digitization.sql` — additive template and historical-document digitization tables.
-2. `20261125100000_owner_approved_roster_and_credential_corrections.sql` — owner-approved roster imports, roster corrections, and immutable credential correction/replacement workflow.
-3. `20261125120000_persistent_roster_import_drafts.sql` — uploader-owned, expiring draft tables. This migration depends on the approved-issuer helper introduced by step 2 and must follow it.
-4. Scanner-deferred document access migration — must run after the currently applied clean-only policies so it deliberately restores the agreed initial-launch access model.
+1. Institution certificate template and digitisation tables.
+2. Owner-approved roster imports, roster corrections, and immutable credential correction/replacement.
+3. Persistent uploader-owned roster drafts, dependent on the approved-issuer helper from step 2.
+4. Scanner-deferred authorized document access, applied after the production clean-only policy so the agreed launch access model is explicit.
 
-The scanner-deferred migration file currently uses candidate version `20261214140000`, which sorts **after** the latest inspected production ledger version `20261213113950`. Its ordering is therefore not the blocker. However, this filename was manually renamed and is not yet confirmed as a Supabase CLI-generated migration. Before release, recreate/validate it using the Supabase CLI migration generator, confirm the generated timestamp against a fresh production ledger read, and re-run the full PostgreSQL fixture and migration-history checks. The production ledger also records version `20261213113950` with a name beginning `20261213124000`. The corresponding repository source file `supabase/migrations/20261213124000_require_clean_certificate_documents_for_all_non_admin_reads.sql` is present on `main` (Git blob SHA `1008f20b37d7e75979d6cb4b665e5477012f93b1`) and was introduced by commit [`5c6666c`](https://github.com/chatbotfaqniger-maker/block-chain-based-academic-certificate-verification-system/commit/5c6666c5b4d4c1cd8f6a278ee3abc43c558189f2), created at `2026-12-13 11:39:55Z). That commit time is five seconds after the production ledger version `20261213113950`; the filename's `12:40:00` is consistent with a UTC+1 local-clock timestamp. This is strong corroborating evidence for the source/version mismatch being a timezone conversion rather than a different migration, but it is not cryptographic proof of the SQL bytes executed. The Supabase migration ledger does not store a SQL content checksum, so deployment records, prior release artifacts or a trusted SQL backup are still needed to establish execution provenance. Do not use migration repair to conceal that discrepancy or invent a ledger version.
+The Supabase migration API generated the production ledger versions shown above. The feature branch migration files were then renamed to those exact ledger versions, and the PostgreSQL CI workflow paths were updated accordingly. This prevents a future CLI migration push from treating these already-applied migrations as pending solely because the local filenames had earlier timestamps.
 
-Before any production rollout:
-- Recover and verify exact SQL source for all production ledger entries with timestamp/source drift.
-- Reconcile the 16 main-only commits without enabling the deferred scanner gate or API 423 behavior for launch.
-- Run the four candidate migrations in dependency order against a production-shaped local PostgreSQL database.
-- Verify RLS, grants, triggers, and RPC execution privileges, including existing roster rows and import batches.
-- Run end-to-end tests with separate issuer owner, ICT, graduate, verifier, and admin accounts.
-- Take and verify a production backup/restore point and prepare a rollback/forward-recovery plan.
+The applied migration sources were fetched from the feature branch at the time of application:
+- Certificate design/digitisation source blob: `12c142cd59e60ee5ca20a9364354753c62a1405a`.
+- Owner approval/correction source blob: `c95761fd119ff077abf2a47fa581d099e0ec5a24`.
+- Persistent roster drafts source blob: `8a3ceee63f64e84c63987652f09059c08c4591f8`.
+- Scanner-deferred document access source blob: `41ba05be4b6abc27a54c896499679799da14a60f`.
+
+No migration repair, direct migration-ledger writes, or manual production DML was used.
+
+## Main/feature integration and launch posture
+
+The feature branch was reviewed against the 16 commits by which main had advanced. Fourteen are scanner lifecycle/security gates, including the clean-only metadata policy and API HTTP 423 gates. Those gates are intentionally not part of the scanner-deferred launch behavior. The other two changes were checked against production and their effects were already present: organization staff permission constraints and private upload tenant binding.
+
+The feature branch is still behind main; PR #20 is mergeable, open, and draft. The production Render service is configured to auto-deploy commits on `main`. The latest production deployment remains commit `5c6666c5b4d4c1cd8f6a278ee3abc43c558189f2`; the feature branch has not yet been merged or deployed.
+
+## Production security/advisor review
+
+The post-migration Supabase checks completed for security, performance, and health. Warning-level findings remain:
+- Three intentionally public `SECURITY DEFINER` read functions for public issuer identity, the public organization directory, and institution signup options.
+- Authenticated `SECURITY DEFINER` functions with owner/role checks, including the four new correction/issuer functions.
+- Leaked-password protection is disabled in Supabase Auth.
+- Five RLS initialization-plan performance advisories and ten multiple-permissive-policy advisories.
+
+No warning was automatically suppressed or bulk-fixed. The security-definer findings require function-by-function authorization review; the Auth leaked-password setting is a separate configuration item and has not been changed in this migration rollout. Current check coverage reports security, performance, and health checks as complete.
 
 ## Release controls
 
-PR #20 remains a draft. The production migration, migration repair, merge to `main`, and deployment remain separate actions requiring the user's explicit approval. No paid Supabase branch is needed; use PostgreSQL service containers in GitHub Actions for migration fixtures.
-
+Production database migrations are now applied and verified. PR #20 remains a draft pending the latest post-rename CI run. The Render service remains on `main`; deployment will only follow a reviewed merge after CI passes. Scanner functionality remains deferred: new documents stay `NOT_SCANNED`, not `CLEAN`, and SHA-256 integrity plus file signature/type and size validation remain mandatory. No paid Supabase branch is required; GitHub Actions PostgreSQL service containers remain the migration-test route.
 
 ## Additional integrity hardening — 14 December 2026
 
@@ -87,4 +127,4 @@ PR #20 remains a draft. The production migration, migration repair, merge to `ma
 - Credential correction requests now store a complete proposed credential snapshot, including unchanged identity fields. The replacement link verifies all fields, normalizes optional classification values, and compares timestamp-backed award dates by calendar date. Tests reject partial snapshots and a replacement with a mismatched unchanged student number.
 - Persistent roster draft manifests now enforce `totalChunks = ceil(totalRows / 100)` at the database layer. Draft chunk hashes must be lowercase 64-character SHA-256 hex. Tests cover inconsistent manifests, malformed hashes, and cross-uploader chunk isolation.
 - The User Guide policy table is aligned to exactly 15 clips of five seconds each (75 seconds total).
-- The latest branch head `62f296bd2d5f73b0b558216da9eee2555c192122` has push workflow #782 (run `49179858220`) and PR workflow #783 (run `49179864332`) queued. Neither has completed; this head is not yet CI-validated.
+- The migration filename alignment commit is `59f68c41a6ac2bab9777d0344fb48e1892aa76d7`. Push workflow run #791 (ID `49181482458`) is queued and must pass before PR #20 is marked ready or merged.
