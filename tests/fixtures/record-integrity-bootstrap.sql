@@ -23,7 +23,7 @@ CREATE TABLE public."Certificate" (
   programme text,
   qualification text,
   classification text,
-  "awardDate" date,
+  "awardDate" timestamp without time zone,
   status text NOT NULL CHECK (status IN ('ACTIVE','REVOKED')),
   "revokedAt" timestamptz,
   "revokeReason" text
