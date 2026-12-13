@@ -644,8 +644,13 @@ app.post("/api/organization/credentials/:id/correction-requests",auth,run(async(
  if(!certificate)return s.status(404).json({error:"Issued certificate not found."});
  if(certificate.status!=="ACTIVE")return s.status(409).json({error:"Only an active issued credential can enter the correction review process."});
  const allowed=["studentName","studentNumber","institution","faculty","department","programme","qualification","classification","awardDate"];
- const proposedRecord=Object.fromEntries(Object.entries(body.proposedRecord).filter(([key])=>allowed.includes(key)));
- if(!Object.keys(proposedRecord).length)return s.status(400).json({error:"Provide at least one proposed credential correction."});
+ const proposedRecord=Object.fromEntries(allowed.map(key=>[
+  key,key==="awardDate"?String(certificate.awardDate).slice(0,10):key==="classification"?(certificate.classification??""):certificate[key]
+ ]));
+ for(const [key,value] of Object.entries(body.proposedRecord)){
+  if(allowed.includes(key))proposedRecord[key]=typeof value==="string"?value.trim():value;
+ }
+ if(!Object.keys(body.proposedRecord).length)return s.status(400).json({error:"Provide at least one proposed credential correction."});
  const {data:request,error}=await q.supabase.from("CredentialCorrectionRequest").insert({
   id:crypto.randomUUID(),organizationId:org.id,certificateRowId:certificate.id,certificateId:certificate.certificateId,
   originalDigest:certificate.digest,proposedRecord,reason:body.reason,requestedBy:q.user.id,status:"PENDING"
@@ -1399,7 +1404,7 @@ app.get("/api/certificates/:id/qr",auth,run(async(q,s)=>{
 }));
 
 app.post("/api/certificates/:id/revoke",auth,roles("ADMIN","EMPLOYER"),run(async(q,s)=>{
-  const b=z.object({reason:z.string().trim().min(5).max(500)}).parse(q.body);
+  const b=z.object({reason:z.string().trim().min(10).max(1000)}).parse(q.body);
   let query=q.supabase.from("Certificate").select("id,certificateId,status,organizationId").eq("certificateId",q.params.id);
   if(q.user.role==="EMPLOYER"){
     const {data:org,error:orgError}=await q.supabase.from("Organization").select("id,status,type").eq("ownerId",q.user.id).maybeSingle();
