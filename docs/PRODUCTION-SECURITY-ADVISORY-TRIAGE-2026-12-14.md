@@ -22,9 +22,7 @@ All three are designed as public read endpoints and return only approved issuer 
 
 ## 2. SECURITY DEFINER functions callable by authenticated (11)
 
-The advisor identified 11 authenticated-callable SECURITY DEFINER function grants in total. This count includes the three public functions listed above, which are callable by both `anon` and `authenticated`. The remaining **eight authenticated-only** functions are not executable by `anon`. A read-only catalog check confirmed all 11 authenticated-callable functions:
-- pin `search_path` to the empty string;
-- contain an `auth.uid()` check in the function body.
+The advisor identified 11 authenticated-callable SECURITY DEFINER function grants in total. This count includes the three public functions listed above, which are callable by both `anon` and `authenticated`. The remaining **eight authenticated-only** functions are not executable by `anon`. A read-only catalog check confirmed all 11 authenticated-callable functions pin `search_path` to the empty string. It also confirmed that each of the eight authenticated-only functions contains an `auth.uid()` check; the three public read functions intentionally do not require a signed-in user and instead enforce approved/visible organization filters.
 
 The eight authenticated-only functions cover graduate roster activation, membership requests, issuer-scoped certificate verification, roster/recovery management, and organization directory visibility. The three public read functions are also executable by authenticated users, as expected.
 
