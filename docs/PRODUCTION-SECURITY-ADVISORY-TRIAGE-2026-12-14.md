@@ -45,7 +45,7 @@ These are internal or service/trigger paths, not public RPC entry points. Their 
 - `CertificateDocumentScanJob`
 - `CertificateLedger`
 
-Both tables have RLS enabled and no client policies. This is consistent with a server/worker-only scan queue and append-only ledger architecture. Do not add broad authenticated policies to silence the advisor. Confirm service-role/trigger operation in CI and confirm anon/authenticated cannot SELECT, INSERT, UPDATE, or DELETE these tables directly.
+Both tables have RLS enabled and no client policies. A read-only privilege query confirmed that `anon` and `authenticated` have no SELECT, INSERT, UPDATE, or DELETE privileges on either table. `service_role` has SELECT/INSERT on the scan-job queue; it has SELECT but no direct INSERT on the ledger, consistent with ledger writes being performed by the protected SECURITY DEFINER trigger. Do not add broad authenticated policies to silence the advisor. CI must continue to verify worker queue operation and append-only ledger trigger behavior.
 
 ## 5. Auth leaked-password protection disabled (1)
 
