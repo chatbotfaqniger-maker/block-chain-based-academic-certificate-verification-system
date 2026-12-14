@@ -7,12 +7,13 @@
 
 ## Current verification
 
-- Feature-branch CI run #791 (run `49180674904`) passed **10/10 jobs** on commit `956f0911b2d4afad2073b8129f9b665e9784214a`.
-- Production migration approval was received on 14 December 2026. Four reviewed migrations have now been applied successfully to Supabase through the migration API.
-- The four migration entries were reconciled into the repository using the exact production ledger versions. The renamed files and CI workflow references are on the feature branch.
-- A fresh CI run (run `49181482458`) for the migration-filename reconciliation commit `59f68c41a6ac2bab9777d0344fb48e1892aa76d7` is queued; do not treat this latest head as CI-passed until all jobs complete.
+- Production migration approval was received on 14 December 2026. Four reviewed migrations were applied successfully to Supabase through the migration API and reconciled to the exact live ledger versions.
+- Feature-branch CI push run `49181757729` and PR run `49181763018` both passed **10/10 jobs** on head `25e6feb3d031f237f5cf1d0227a65ee420ed5969`.
+- PR #20 was squash-merged at `2026-12-13T23:59:02Z` as commit `f3f4bc5ee4da390f0c68051f9dff66c49d42705b`.
+- The scanner-deferred application change was committed to `main` as `71e52d36415b867d7939970da7df5ce8129396fb`; the two API-level HTTP 423 clean-scan gates were removed while database authorization remained enforced.
+- Render deploy `dep-dcfj2jqfngtc73fh5g8g` is **live** on that exact commit as of `2026-12-14T00:00:20Z`. Startup logs confirm Supabase configuration, private storage, SHA-256 integrity, malware scanning disabled, and both in-process workers enabled. No error-level runtime logs were observed after deployment.
+- Main-branch CI run `49182011654` passed **10/10 jobs** on the deployed commit.
 - No production data rows were modified or backfilled by these schema migrations. The existing certificate and ledger records remain intact.
-- PR #20 remains open and draft while the final post-migration CI run completes. Render production remains on `main`; no deployment of PR #20 has been triggered.
 - No paid Supabase branch was created.
 
 ## Production migration ledger and current schema
@@ -105,7 +106,7 @@ No migration repair, direct migration-ledger writes, or manual production DML wa
 
 The feature branch was reviewed against the 16 commits by which main had advanced. Fourteen are scanner lifecycle/security gates, including the clean-only metadata policy and API HTTP 423 gates. Those gates are intentionally not part of the scanner-deferred launch behavior. The other two changes were checked against production and their effects were already present: organization staff permission constraints and private upload tenant binding.
 
-The feature branch is still behind main; PR #20 is mergeable, open, and draft. The production Render service is configured to auto-deploy commits on `main`. The latest production deployment remains commit `5c6666c5b4d4c1cd8f6a278ee3abc43c558189f2`; the feature branch has not yet been merged or deployed.
+PR #20 is merged. The integrated main branch retains the scanner lifecycle migrations as dormant future infrastructure, but both main-only API HTTP 423 gates were removed for the scanner-deferred launch. The Render service auto-deployed commit `71e52d36415b867d7939970da7df5ce8129396fb`; deployment `dep-dcfj2jqfngtc73fh5g8g` is live.
 
 ## Production security/advisor review
 
@@ -119,7 +120,7 @@ No warning was automatically suppressed or bulk-fixed. The security-definer find
 
 ## Release controls
 
-Production database migrations are now applied and verified. PR #20 remains a draft pending the latest post-rename CI run. The Render service remains on `main`; deployment will only follow a reviewed merge after CI passes. Scanner functionality remains deferred: new documents stay `NOT_SCANNED`, not `CLEAN`, and SHA-256 integrity plus file signature/type and size validation remain mandatory. No paid Supabase branch is required; GitHub Actions PostgreSQL service containers remain the migration-test route.
+Production database migrations are applied and verified; PR #20 is merged; main CI passed 10/10; and the Render deployment is live. Scanner functionality remains deferred: new documents stay `NOT_SCANNED`, not `CLEAN`, and SHA-256 integrity plus file signature/type and size validation remain mandatory. No paid Supabase branch is required; GitHub Actions PostgreSQL service containers remain the migration-test route. A full backup/restore drill was not performed as part of this rollout; because these were additive schema/policy changes, no existing production data rows were modified. Verify a current backup/restore point before large-scale data imports.
 
 ## Additional integrity hardening — 14 December 2026
 
@@ -127,4 +128,4 @@ Production database migrations are now applied and verified. PR #20 remains a dr
 - Credential correction requests now store a complete proposed credential snapshot, including unchanged identity fields. The replacement link verifies all fields, normalizes optional classification values, and compares timestamp-backed award dates by calendar date. Tests reject partial snapshots and a replacement with a mismatched unchanged student number.
 - Persistent roster draft manifests now enforce `totalChunks = ceil(totalRows / 100)` at the database layer. Draft chunk hashes must be lowercase 64-character SHA-256 hex. Tests cover inconsistent manifests, malformed hashes, and cross-uploader chunk isolation.
 - The User Guide policy table is aligned to exactly 15 clips of five seconds each (75 seconds total).
-- The migration filename alignment commit is `59f68c41a6ac2bab9777d0344fb48e1892aa76d7`. Push workflow run #791 (ID `49181482458`) is queued and must pass before PR #20 is marked ready or merged.
+- The migration filename alignment commit `59f68c41a6ac2bab9777d0344fb48e1892aa76d7` was followed by successful 10/10 push and PR runs on the finalized feature head. Main commit `71e52d36415b867d7939970da7df5ce8129396fb` also passed 10/10 jobs.
