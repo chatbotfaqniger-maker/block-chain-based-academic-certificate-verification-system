@@ -1688,12 +1688,15 @@ app.get("/api/certificates/:id/documents",auth,roles("ADMIN","EMPLOYER","GRADUAT
     const {data:org,error}=await q.supabase.from("Organization").select("id").eq("ownerId",q.user.id).maybeSingle();
     if(error) throw error;if(!org||org.id!==cert.organizationId)return s.status(403).json({error:"Access denied."});
   }
+  let staffRead=false;
   if(q.user.role==="GRADUATE"&&cert.graduateId!==q.user.id){
     const staff=staffForOrganization(await activeStaffFor(q.supabase,q.user.id),cert.organizationId);
     if(!hasStaffPermission(staff,"certificates:read"))return s.status(403).json({error:"Access denied."});
+    staffRead=true;
   }
   const {data,error}=await q.supabase.from("CertificateDocument").select("id,originalName,mimeType,sizeBytes,sha256,scanStatus,createdAt").eq("certificateId",cert.id).order("createdAt",{ascending:false});
   if(error) throw error;
+  if(staffRead && (data||[]).some(doc=>doc.scanStatus!=="CLEAN"))return s.status(423).json({error:"Certificate document metadata remains quarantined until a real malware scanner records a CLEAN result."});
   s.json({documents:data||[]});
 }));
 app.get("/api/certificate-documents/:id/download",auth,roles("ADMIN","GRADUATE"),run(async(q,s)=>{
@@ -1711,6 +1714,7 @@ app.get("/api/certificate-documents/:id/download",auth,roles("ADMIN","GRADUATE")
     }
   }
 
+  if(staffDownload && doc.scanStatus!=="CLEAN")return s.status(423).json({error:"This certificate document remains quarantined until a real malware scanner records a CLEAN result."});
   if(!doc.sha256)return s.status(409).json({error:"Document has no registered SHA-256 fingerprint and cannot be released."});
   const {data:file,error:fileError}=await q.supabase.storage.from("verity-certificates").download(doc.storagePath);
   if(fileError)throw fileError;
