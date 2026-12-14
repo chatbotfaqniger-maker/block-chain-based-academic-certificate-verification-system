@@ -67,4 +67,4 @@ Supabase Auth leaked-password protection is disabled. Enabling it is a productio
 
 ## Change boundary
 
-The four additive production migrations are applied and recorded in the live migration ledger. No existing production data rows were updated, deleted, or backfilled. No Auth settings, existing client grants, or broad RLS policies were changed. PR #20 remains open and draft while the latest post-migration filename-alignment CI run completes; Render remains on `main` and has not deployed the feature branch.
+The four additive production migrations are applied and recorded in the live migration ledger. No existing production data rows were updated, deleted, or backfilled. No Auth settings, existing client grants, or broad RLS policies were changed. PR #20 was squash-merged as `f3f4bc5ee4da390f0c68051f9dff66c49d42705b`. The scanner-deferred application commit `71e52d36415b867d7939970da7df5ce8129396fb` is live on Render as deploy `dep-dcfj2jqfngtc73fh5g8g`; main CI passed 10/10 jobs. A full backup/restore drill was not performed during this rollout, so verify a current restore point before large-scale production imports.
