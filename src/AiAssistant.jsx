@@ -75,7 +75,7 @@ export default function AiAssistant({ user = null }) {
         <input value={message} onChange={event=>setMessage(event.target.value)} maxLength={2000} placeholder="Ask VERITY AI…" aria-label="Your question" disabled={busy}/>
         <button type="submit" aria-label="Send question" disabled={busy||message.trim().length<2}><Send size={17}/></button>
       </form>
-      <p className="verity-ai-disclaimer">AI guidance can be incomplete. It cannot approve organizations, change records or replace VERITY support.</p>
+      <p className="verity-ai-disclaimer">Do not share passwords, API keys, access tokens, certificate files or personal student records. AI guidance can be incomplete and cannot approve organizations or change records.</p>
     </section>}
     <button type="button" className="verity-ai-launch" onClick={()=>setOpen(value=>!value)} aria-expanded={open} aria-label={open?"Close VERITY AI":"Open VERITY AI"}>
       {open?<X size={21}/>:<><Sparkles size={18}/> <span>Ask VERITY AI</span></>}
