@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { MessageCircle, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import { MessageCircle, Send, ShieldCheck, Sparkles, X, ThumbsUp, ThumbsDown } from "lucide-react";
 
 const suggestionsFor = role => {
   if (role === "ADMIN") return ["How do I review an organization?", "What should I check before approving a capability?", "Explain the audit activity module."];
@@ -14,7 +14,7 @@ export default function AiAssistant({ user = null }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState([]);\n  const [feedback, setFeedback] = useState({});
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -58,6 +58,27 @@ export default function AiAssistant({ user = null }) {
     }
   }
 
+  async function submitFeedback(index, item, rating) {
+    if (feedback[index] || !item?.content) return;
+    try {
+      const token = localStorage.getItem("verity_token");
+      const response = await fetch("/api/ai/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+        body: JSON.stringify({
+          answer: item.content,
+          rating,
+          ...(rating === "NOT_HELPFUL" ? { reason: "OTHER" } : {}),
+          sourcePaths: (item.citations || []).map(source => source.source).filter(Boolean)
+        })
+      });
+      if (!response.ok) throw new Error("Feedback could not be saved.");
+      setFeedback(current => ({ ...current, [index]: rating }));
+    } catch {
+      setError("Your feedback could not be saved. Please try again.");
+    }
+  }
+
   return <div className="verity-ai">
     {open && <section className="verity-ai-panel" role="dialog" aria-modal="false" aria-label="VERITY AI assistant">
       <header className="verity-ai-header">
@@ -66,7 +87,7 @@ export default function AiAssistant({ user = null }) {
       </header>
       <div className="verity-ai-thread" aria-live="polite">
         {!messages.length && <div className="verity-ai-welcome"><span><Sparkles size={19}/></span><h3>Welcome to VERITY.</h3><p>Ask me how the platform works, where to find a feature, or how to complete a supported workflow. I use approved VERITY guidance and show my sources.</p><div className="verity-ai-suggestions">{suggestionsFor(user?.role).map(item => <button type="button" key={item} onClick={() => sendQuestion(item)}>{item}</button>)}</div></div>}
-        {messages.map((item, index) => <article className={"verity-ai-message "+item.role} key={index}><div>{item.content}</div>{item.citations?.length>0&&<div className="verity-ai-citations"><small>VERITY sources</small>{item.citations.map(source=><span key={source.id}>{source.title}</span>)}</div>}</article>)}
+        {messages.map((item, index) => <article className={"verity-ai-message "+item.role} key={index}><div>{item.content}</div>{item.citations?.length>0&&<div className="verity-ai-citations"><small>VERITY sources</small>{item.citations.map(source=><span key={source.id}>{source.title}</span>)}</div>}{item.role==="assistant"&&item.status==="answered"&&<div className="verity-ai-feedback"><small>Was this answer helpful?</small>{feedback[index]?<span>Thank you for your feedback.</span>:<><button type="button" aria-label="Helpful answer" onClick={()=>submitFeedback(index,item,"HELPFUL")}><ThumbsUp size={15}/></button><button type="button" aria-label="Not helpful answer" onClick={()=>submitFeedback(index,item,"NOT_HELPFUL")}><ThumbsDown size={15}/></button></>}</div>}</article>)}
         {busy&&<div className="verity-ai-message assistant pending">VERITY AI is checking approved guidance…</div>}
         <div ref={endRef}/>
       </div>
