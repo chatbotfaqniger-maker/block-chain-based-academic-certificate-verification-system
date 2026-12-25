@@ -4,12 +4,12 @@ const MAX_MESSAGE_CHARS = 2000;
 const MAX_CONTEXT_CHARS = 10000;
 const STOP_WORDS = new Set(["about","after","again","also","and","are","can","could","does","for","from","have","how","into","its","just","more","not","our","please","that","the","their","them","there","this","what","when","where","which","with","would","you","your"]);
 const SENSITIVE_PATTERNS = [
-  /\\bBearer\\s+[A-Za-z0-9._~+\\/-]+=*/i,
-  /\\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{12,}\\b/i,
-  /\\bAIza[0-9A-Za-z_-]{30,}\\b/,
+  /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i,
+  /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{12,}\b/i,
+  /\bAIza[0-9A-Za-z_-]{30,}\b/,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
-  /\\b(?:service_role|SUPABASE_SERVICE_ROLE_KEY|VAPID_PRIVATE_KEY)\\b/i,
-  /\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b/
+  /\b(?:service_role|SUPABASE_SERVICE_ROLE_KEY|VAPID_PRIVATE_KEY)\b/i,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/
 ];
 export function containsSensitiveCredential(value) {
   const text = String(value || "");
