@@ -2248,62 +2248,41 @@ app.get("/api/admin/campaigns",auth,roles("ADMIN"),run(async(q,s)=>{
 app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign delivery requires the server-only Supabase key."});
  const b=adminCampaignInput.parse(q.body);
+ const idempotencyKey=String(q.get("Idempotency-Key")||"").trim();
+ if(idempotencyKey.length<8||idempotencyKey.length>128)return s.status(400).json({error:"A unique Idempotency-Key header (8–128 characters) is required."});
  if(b.url&&(!b.url.startsWith("/")||b.url.startsWith("//")||b.url.includes("\\\\")))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
  if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+ if(existingError)throw existingError;
+ if(existing)return s.status(202).json({campaign:existing,replayed:true});
  const recipients=await getEligibleMarketingRecipients(db);
  const selected=recipients.flatMap(u=>[
-  ...(b.channels.includes("IN_APP")&&u.inApp?[{userId:u.id,channel:"IN_APP",user:u}]:[]),
-  ...(b.channels.includes("EMAIL")&&u.email&&u.emailEnabled?[{userId:u.id,channel:"EMAIL",user:u}]:[])
+  ...(b.channels.includes("IN_APP")&&u.inApp?[{userId:u.id,channel:"IN_APP"}]:[]),
+  ...(b.channels.includes("EMAIL")&&u.email&&u.emailEnabled?[{userId:u.id,channel:"EMAIL"}]:[])
  ]);
  if(!selected.length)return s.status(400).json({error:"No recipients have opted in to marketing and enabled the selected channels."});
  const id=crypto.randomUUID(),now=new Date().toISOString();
- const {error:campaignError}=await db.from("NotificationCampaign").insert({id,createdBy:q.user.id,title:b.title,body:b.body,url:b.url||"/",channels:b.channels,audience:{scope:"ALL_MARKETING_OPTED_IN"},scheduledAt:now,status:"PROCESSING",recipientCount:selected.length,createdAt:now,updatedAt:now});
- if(campaignError)throw campaignError;
- const rows=selected.map(x=>({id:crypto.randomUUID(),campaignId:id,userId:x.userId,channel:x.channel,status:"PENDING",createdAt:now}));
+ const {error:campaignError}=await db.from("NotificationCampaign").insert({
+  id,createdBy:q.user.id,title:b.title,body:b.body,url:b.url||"/",channels:b.channels,
+  idempotencyKey,audience:{scope:"ALL_MARKETING_OPTED_IN"},scheduledAt:now,status:"PROCESSING",
+  recipientCount:selected.length,createdAt:now,updatedAt:now
+ });
+ if(campaignError){
+  if(campaignError.code==="23505"){
+   const {data:replayed,error}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+   if(error)throw error;if(replayed)return s.status(202).json({campaign:replayed,replayed:true});
+  }
+  throw campaignError;
+ }
+ const rows=selected.map(x=>({id:crypto.randomUUID(),campaignId:id,userId:x.userId,channel:x.channel,status:"PENDING",attempts:0,nextAttemptAt:now,createdAt:now}));
  const {error:recipientError}=await db.from("NotificationCampaignRecipient").insert(rows);
- if(recipientError){await db.from("NotificationCampaign").update({status:"FAILED",updatedAt:new Date().toISOString()}).eq("id",id);throw recipientError;}
- let sent=0,failed=0;
- const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
- for(const item of selected.filter(x=>x.channel==="IN_APP")){
-  try{
-   const {error}=await db.from("Notification").insert({id:crypto.randomUUID(),userId:item.userId,type:"PLATFORM_ANNOUNCEMENT",category:"PLATFORM",title:b.title,body:b.body,url:b.url||"/",metadata:{campaignId:id},createdAt:new Date().toISOString()});
-   if(error)throw error;
-   const {error:statusError}=await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");
-   if(statusError)throw statusError;
-   sent++;
-  }catch(error){
-   const {error:recordError}=await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");
-   if(recordError)console.error("Campaign recipient outcome could not be recorded:",recordError.message);
-   failed++;
-  }
+ if(recipientError){
+  await db.from("NotificationCampaign").update({status:"FAILED",updatedAt:new Date().toISOString()}).eq("id",id);
+  throw recipientError;
  }
- const emailItems=selected.filter(x=>x.channel==="EMAIL");
- if(emailItems.length){
-  const nodemailer=(await import("nodemailer")).default;
-  const transporter=nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT),secure:String(process.env.SMTP_SECURE||"false")==="true",auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}});
-  for(let offset=0;offset<emailItems.length;offset+=10){
-   const batch=emailItems.slice(offset,offset+10);
-   const results=await Promise.all(batch.map(async item=>{
-    try{
-     await transporter.sendMail({from:process.env.SMTP_FROM,to:item.user.email,subject:b.title,text:b.body+(b.url?"\n\nOpen VERITY: "+b.url:""),html:"<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65\"><div style=\"background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700\">VERITY</div><div style=\"padding:26px\"><h2>"+escapeHtml(b.title)+"</h2><p>"+escapeHtml(b.body).replace(/\n/g,"<br>")+"</p>"+(b.url?"<p><a href=\""+escapeHtml(b.url)+"\">Open VERITY</a></p>":"")+"<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>"});
-     const {error:statusError}=await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");
-     if(statusError)throw statusError;
-     return true;
-    }catch(error){
-     const {error:recordError}=await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");
-     if(recordError)console.error("Campaign recipient outcome could not be recorded:",recordError.message);
-     return false;
-    }
-   }));
-   sent+=results.filter(Boolean).length;failed+=results.filter(x=>!x).length;
-  }
- }
- const finalStatus=failed===0?"SENT":sent===0?"FAILED":"PARTIAL";
- const {error:updateError}=await db.from("NotificationCampaign").update({status:finalStatus,sentCount:sent,failedCount:failed,updatedAt:new Date().toISOString()}).eq("id",id);
- if(updateError)throw updateError;
- await audit(q.supabase,q.user.id,"ADMIN_MARKETING_CAMPAIGN_DISPATCHED","NotificationCampaign",id,{channels:b.channels,recipientCount:selected.length,sent,failed});
- s.status(202).json({campaign:{id,title:b.title,status:finalStatus,recipientCount:selected.length,sentCount:sent,failedCount:failed}});
+ await audit(q.supabase,q.user.id,"ADMIN_MARKETING_CAMPAIGN_QUEUED","NotificationCampaign",id,{channels:b.channels,recipientCount:selected.length});
+ s.status(202).json({campaign:{id,title:b.title,status:"PROCESSING",recipientCount:selected.length,sentCount:0,failedCount:0},queued:true});
 }));
 app.get("/api/issues/:id/messages",auth,run(async(q,s)=>{
  const {data:messages,error}=await q.supabase.from("IssueMessage").select("id,issueId,authorId,authorName,authorRole,body,attachments,createdAt").eq("issueId",q.params.id).order("createdAt",{ascending:true}).limit(300);
