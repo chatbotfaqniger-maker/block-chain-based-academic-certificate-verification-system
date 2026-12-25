@@ -19,7 +19,9 @@ export default defineConfig({
           if (id.includes("/lucide-react/")) return "vendor-icons";
           if (id.includes("/@supabase/")) return "vendor-supabase";
           if (id.includes("/ethers/") || id.includes("/@noble/") || id.includes("/@adraffy/")) return "vendor-crypto";
-          if (id.includes("/pdf-lib/") || id.includes("/exceljs/") || id.includes("/qrcode/")) return "vendor-documents";
+          if (id.includes("/pdf-lib/")) return "vendor-pdf";
+          if (id.includes("/exceljs/")) return "vendor-exceljs";
+          if (id.includes("/qrcode/")) return "vendor-qrcode";
           return "vendor";
         }
       }
