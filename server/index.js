@@ -21,6 +21,7 @@ import { createClamDScanner, startCertificateScanWorker } from "./certificate-sc
 import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
 import { loadApprovedKnowledge, normalizeQuestion, containsSensitiveCredential, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
+import { startVerityEngagementWorker } from "./verity-engagement-worker.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -34,6 +35,7 @@ const SUPABASE_SERVER_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env
 const STUDENT_IMPORT_WORKER_ENABLED = process.env.ENABLE_STUDENT_IMPORT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const BULK_CERTIFICATE_WORKER_ENABLED = process.env.ENABLE_BULK_CERTIFICATE_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const CERTIFICATE_SCAN_WORKER_ENABLED = process.env.ENABLE_CERTIFICATE_SCAN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.CLAMD_HOST);
+const VERITY_ENGAGEMENT_WORKER_ENABLED = process.env.ENABLE_VERITY_ENGAGEMENT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 const makeClient = (accessToken) => {
   if (!configured) throw new Error("Supabase is not configured. Add the Project URL and Publishable Key.");
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -2096,6 +2098,36 @@ async function sendVerityPush(userIds,payload){
  }catch(err){console.error("VERITY push delivery:",err.message);}
 }
 
+app.get("/api/engagement/settings",auth,run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
+ const {data,error}=await q.supabase.from("UserNotificationSettings").select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",q.user.id).maybeSingle();
+ if(error)throw error;
+ s.json({settings:data||{engagementEnabled:true,marketingEnabled:false,timezone:"UTC",quietHoursStart:null,quietHoursEnd:null}});
+}));
+app.put("/api/engagement/settings",auth,run(async(q,s)=>{
+ const b=z.object({
+  engagementEnabled:z.boolean().default(true),
+  marketingEnabled:z.boolean().default(false),
+  timezone:z.string().trim().min(1).max(80).default("UTC"),
+  quietHoursStart:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional(),
+  quietHoursEnd:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional()
+ }).refine(v=>Boolean(v.quietHoursStart)===Boolean(v.quietHoursEnd),{message:"Set both quiet-hour times or leave both blank."}).parse(q.body);
+ try{new Intl.DateTimeFormat("en",{timeZone:b.timezone}).format(new Date());}catch{return s.status(400).json({error:"Enter a valid IANA timezone, such as Africa/Lagos."});}
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
+ const row={userId:q.user.id,...b,updatedAt:new Date().toISOString()};
+ const {data,error}=await q.supabase.from("UserNotificationSettings").upsert(row,{onConflict:"userId"}).select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").single();
+ if(error)throw error;
+ await audit(q.supabase,q.user.id,"ENGAGEMENT_SETTINGS_UPDATED","UserNotificationSettings",q.user.id,{engagementEnabled:b.engagementEnabled,marketingEnabled:b.marketingEnabled,timezone:b.timezone});
+ s.json({settings:data});
+}));
+app.post("/api/engagement/activity",auth,run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement reminders are not available yet."});
+ const db=makeServerClient();
+ const {error}=await db.rpc("record_verity_user_activity",{p_user_id:q.user.id});
+ if(error)throw error;
+ s.status(202).json({recorded:true});
+}));
+
 app.get("/api/notifications",auth,run(async(q,s)=>{
  const [itemsResult,prefsResult]=await Promise.all([
   q.supabase.from("Notification").select("id,type,category,title,body,url,metadata,readAt,createdAt").eq("userId",q.user.id).order("createdAt",{ascending:false}).limit(100),
@@ -2267,7 +2299,7 @@ app.use(express.static(path.resolve(root,"../dist")));
 app.get("*",(_q,s)=>s.sendFile(path.resolve(root,"../dist/index.html")));
 let stopStudentImportWorker=null;
 let stopBulkCertificateWorker=null;
-let stopCertificateScanWorker=null;
+let stopCertificateScanWorker=null;\nlet stopVerityEngagementWorker=null;
 async function start(){
   if(!configured) throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   const chain=await connectChain();
@@ -2310,6 +2342,44 @@ async function start(){
     console.log("Certificate malware scanner: enabled (ClamAV worker; private TCP endpoint; SHA-256 verified before scan).");
   }else{
     console.log("Certificate malware scanner: disabled; requires ENABLE_CERTIFICATE_SCAN_WORKER=true, CLAMD_HOST on a private network, and a server-only Supabase service key.");
+  }
+  if(VERITY_ENGAGEMENT_WORKER_ENABLED){
+    const workerClient=makeServerClient();
+    const isQuietNow=(settings,now=new Date())=>{
+      if(!settings?.quietHoursStart||!settings?.quietHoursEnd)return false;
+      const parts=new Intl.DateTimeFormat("en-GB",{timeZone:settings.timezone||"UTC",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+      const current=Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);
+      const toMinutes=value=>{const [h,m]=String(value).split(":").map(Number);return h*60+m;};
+      const start=toMinutes(settings.quietHoursStart),end=toMinutes(settings.quietHoursEnd);
+      return start===end?false:start<end?current>=start&&current<end:current>=start||current<end;
+    };
+    const deliverEngagement=async job=>{
+      const db=workerClient;
+      const [{data:state,error:stateError},{data:settings,error:settingsError},{data:pref,error:prefError}]=await Promise.all([
+        db.from("UserEngagementState").select("lastActivityAt,cycleStartedAt").eq("userId",job.userId).maybeSingle(),
+        db.from("UserNotificationSettings").select("engagementEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",job.userId).maybeSingle(),
+        db.from("NotificationPreference").select("inAppEnabled,pushEnabled").eq("userId",job.userId).eq("category","PLATFORM").maybeSingle()
+      ]);
+      if(stateError)throw stateError;if(settingsError)throw settingsError;if(prefError)throw prefError;
+      if(!state||state.cycleStartedAt!==job.cycleStartedAt||new Date(state.lastActivityAt).getTime()>new Date(job.scheduledAt||Date.now()).getTime()-job.milestoneHours*3600000) return;
+      if(settings?.engagementEnabled===false||isQuietNow(settings))return;
+      const inApp=pref?.inAppEnabled!==false,push=pref?.pushEnabled!==false;
+      if(!inApp&&!push)return;
+      const milestone=Number(job.milestoneHours);
+      const title=milestone===12?"A quick VERITY check-in":"Your VERITY workspace is here";
+      const body=milestone===12
+        ?"Whenever you are ready, your academic credentials and verification tools are available in your workspace."
+        :"A new day is a good opportunity to keep your academic credentials organised. Sign in whenever it is useful.";
+      if(inApp){
+        const {error}=await db.from("Notification").insert({id:crypto.randomUUID(),userId:job.userId,type:"ENGAGEMENT_REMINDER",category:"PLATFORM",title,body,url:"/",metadata:{milestoneHours:milestone},createdAt:new Date().toISOString()});
+        if(error)throw error;
+      }
+      if(push)await sendVerityPush([job.userId],{title:"VERITY · "+title,body,url:"/"});
+    };
+    stopVerityEngagementWorker=startVerityEngagementWorker({client:workerClient,deliver:deliverEngagement});
+    console.log("VERITY engagement reminders: enabled (12h/24h, preference and quiet-hour checked).");
+  }else{
+    console.log("VERITY engagement reminders: disabled; requires ENABLE_VERITY_ENGAGEMENT_WORKER=true, deployed queue migration, service-role key and VAPID keys.");
   }
   const server=app.listen(PORT,"0.0.0.0",()=>console.log(`Verity listening on ${PORT}`));
   const shutdown=async signal=>{
