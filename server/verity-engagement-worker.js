@@ -34,10 +34,9 @@ export function startVerityEngagementWorker({
       });
       if (error) throw error;
     } catch (error) {
-      const terminal = Number(job.attempts || 0) >= 5;
       const { error: finishError } = await client.rpc("finish_verity_engagement_job", {
         p_job_id: job.id,
-        p_status: terminal ? "FAILED" : "FAILED",
+        p_status: "FAILED",
         p_error: String(error?.message || error).slice(0, 1000)
       });
       if (finishError) logger.error?.("[VERITY engagement worker] could not record failure:", finishError.message);
