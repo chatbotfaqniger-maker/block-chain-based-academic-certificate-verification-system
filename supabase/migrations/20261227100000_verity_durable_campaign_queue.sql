@@ -48,14 +48,10 @@ returns table (
   "claimToken" uuid
 )
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
-as $$
+as $
 begin
-  if coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'service role required';
-  end if;
-
   return query
   with due as (
     select r."id"
@@ -96,15 +92,12 @@ create or replace function public.finish_verity_campaign_recipient(
 )
 returns void
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
-as $$
+as $
 declare
   v_campaign_id uuid;
 begin
-  if coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'service role required';
-  end if;
   if p_status not in ('SENT','SKIPPED','FAILED') then
     raise exception 'invalid recipient status';
   end if;
