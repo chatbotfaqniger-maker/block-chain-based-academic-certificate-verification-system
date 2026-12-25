@@ -2391,7 +2391,8 @@ app.use(express.static(path.resolve(root,"../dist")));
 app.get("*",(_q,s)=>s.sendFile(path.resolve(root,"../dist/index.html")));
 let stopStudentImportWorker=null;
 let stopBulkCertificateWorker=null;
-let stopCertificateScanWorker=null;\nlet stopVerityEngagementWorker=null;
+let stopCertificateScanWorker=null;
+let stopVerityEngagementWorker=null;
 async function start(){
   if(!configured) throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   const chain=await connectChain();
