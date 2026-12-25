@@ -105,3 +105,123 @@ revoke all on public."NotificationCampaignRecipient" from anon, authenticated;
 
 -- Only the server/service role can write engagement state and campaign records.
 -- Campaign delivery must re-check preferences and subscriptions at dispatch time.
+
+
+-- Refresh the inactivity episode on authenticated activity. The server calls this
+-- with its service-role client; browser clients cannot schedule jobs for other users.
+create or replace function public.record_verity_user_activity(p_user_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_now timestamptz := now();
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'service role required';
+  end if;
+
+  insert into public."UserEngagementState" ("userId", "lastActivityAt", "cycleStartedAt", "updatedAt")
+  values (p_user_id, v_now, v_now, v_now)
+  on conflict ("userId") do update
+    set "lastActivityAt" = excluded."lastActivityAt",
+        "cycleStartedAt" = excluded."cycleStartedAt",
+        "updatedAt" = excluded."updatedAt";
+
+  update public."EngagementNotificationJob"
+     set "status" = 'SKIPPED',
+         "lastError" = 'User became active before the inactivity milestone.'
+   where "userId" = p_user_id
+     and "status" in ('PENDING', 'FAILED');
+
+  insert into public."EngagementNotificationJob"
+    ("userId", "cycleStartedAt", "milestoneHours", "scheduledAt")
+  values
+    (p_user_id, v_now, 12, v_now + interval '12 hours'),
+    (p_user_id, v_now, 24, v_now + interval '24 hours')
+  on conflict ("userId", "cycleStartedAt", "milestoneHours") do nothing;
+end;
+$$;
+revoke all on function public.record_verity_user_activity(text) from public, anon, authenticated;
+grant execute on function public.record_verity_user_activity(text) to service_role;
+
+-- Atomically claim due jobs so concurrent worker instances cannot process the
+-- same reminder at the same time. Stale PROCESSING jobs are reclaimable.
+create or replace function public.claim_verity_engagement_jobs(p_limit integer default 50)
+returns table (
+  "id" uuid,
+  "userId" text,
+  "milestoneHours" integer,
+  "cycleStartedAt" timestamptz,
+  "attempts" integer,
+  "role" text,
+  "fullName" text
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'service role required';
+  end if;
+  return query
+  with due as (
+    select j."id"
+      from public."EngagementNotificationJob" j
+      join public."UserEngagementState" e on e."userId" = j."userId"
+      where (
+        (j."status" in ('PENDING', 'FAILED') and j."scheduledAt" <= now())
+        or (j."status" = 'PROCESSING' and j."claimedAt" < now() - interval '15 minutes')
+      )
+      and e."lastActivityAt" <= j."scheduledAt" - make_interval(hours => j."milestoneHours")
+      order by j."scheduledAt"
+      for update of j skip locked
+      limit greatest(1, least(coalesce(p_limit, 50), 200))
+  ), claimed as (
+    update public."EngagementNotificationJob" j
+       set "status" = 'PROCESSING',
+           "claimedAt" = now(),
+           "attempts" = j."attempts" + 1,
+           "lastError" = null
+      from due
+     where j."id" = due."id"
+    returning j."id", j."userId", j."milestoneHours", j."cycleStartedAt", j."attempts"
+  )
+  select c."id", c."userId", c."milestoneHours", c."cycleStartedAt", c."attempts",
+         u."role"::text, u."fullName"
+    from claimed c
+    join public."User" u on u."id" = c."userId";
+end;
+$$;
+revoke all on function public.claim_verity_engagement_jobs(integer) from public, anon, authenticated;
+grant execute on function public.claim_verity_engagement_jobs(integer) to service_role;
+
+create or replace function public.finish_verity_engagement_job(
+  p_job_id uuid,
+  p_status text,
+  p_error text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'service role required';
+  end if;
+  if p_status not in ('SENT', 'SKIPPED', 'FAILED') then
+    raise exception 'invalid job status';
+  end if;
+  update public."EngagementNotificationJob"
+     set "status" = p_status,
+         "sentAt" = case when p_status = 'SENT' then now() else null end,
+         "lastError" = left(p_error, 1000)
+   where "id" = p_job_id
+     and "status" = 'PROCESSING';
+end;
+$$;
+revoke all on function public.finish_verity_engagement_job(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.finish_verity_engagement_job(uuid, text, text) to service_role;
