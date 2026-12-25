@@ -2,29 +2,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { staffAnalyticsOrganizationIds } from "../server/ai-workspace-scope.js";
 
-test("staff analytics scope includes only active, valid certificate-read assignments", () => {
+test("staff analytics accepts only approved institution rows from the RLS-scoped query", () => {
   const rows = [
-    { organizationId: "tenant-a", status: "ACTIVE", permissions: ["certificates:read"] },
-    { organizationId: "tenant-b", status: "ACTIVE", permissions: ["documents:download"] },
-    { organizationId: "tenant-c", status: "SUSPENDED", permissions: ["certificates:read"] },
-    { organizationId: "tenant-d", status: "ACTIVE", permissions: ["certificates:read", "unknown:admin"] },
-    { organizationId: "tenant-e", status: "ACTIVE", permissions: ["certificates:read", "documents:download"] }
+    { id: "tenant-a", status: "APPROVED", type: "INSTITUTION" },
+    { id: "tenant-b", status: "PENDING", type: "INSTITUTION" },
+    { id: "tenant-c", status: "APPROVED", type: "EMPLOYER" },
+    { id: "tenant-d", status: "SUSPENDED", type: "INSTITUTION" }
   ];
-  assert.deepEqual(staffAnalyticsOrganizationIds(rows), ["tenant-a", "tenant-e"]);
+  assert.deepEqual(staffAnalyticsOrganizationIds(rows), ["tenant-a"]);
 });
 
-test("staff analytics scope deduplicates assignments and rejects malformed rows", () => {
+test("staff analytics deduplicates IDs and rejects malformed rows", () => {
   const rows = [
-    { organizationId: "tenant-a", status: "ACTIVE", permissions: ["certificates:read"] },
-    { organizationId: "tenant-a", status: "ACTIVE", permissions: ["certificates:read"] },
-    { organizationId: "  ", status: "ACTIVE", permissions: ["certificates:read"] },
+    { id: "tenant-a", status: "APPROVED", type: "INSTITUTION" },
+    { id: "tenant-a", status: "APPROVED", type: "INSTITUTION" },
+    { id: "  ", status: "APPROVED", type: "INSTITUTION" },
     null
   ];
   assert.deepEqual(staffAnalyticsOrganizationIds(rows), ["tenant-a"]);
 });
 
-test("staff analytics scope fails closed for missing or non-array assignments", () => {
+test("staff analytics fails closed for missing or non-array results", () => {
   assert.deepEqual(staffAnalyticsOrganizationIds(), []);
-  assert.deepEqual(staffAnalyticsOrganizationIds({ organizationId: "tenant-a" }), []);
-  assert.deepEqual(staffAnalyticsOrganizationIds([{ organizationId: "tenant-a", status: "ACTIVE", permissions: [] }]), []);
+  assert.deepEqual(staffAnalyticsOrganizationIds({ id: "tenant-a" }), []);
 });
