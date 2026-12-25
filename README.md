@@ -323,3 +323,39 @@ The controlled lifecycle is: **observe → analyse → report → recommend → 
 This section records the locked product direction; it does not claim every capability is already implemented. Deliver in safe stages: (1) role/scope enforcement and visitor/workspace/admin experience separation; (2) read-only, tenant-scoped analytics and evidence-backed reports; (3) proactive notification and findings inbox; (4) human-approved, allowlisted workflow actions; (5) advanced analytics, forecasting and evaluation. Build against the actual database schema and existing workflows, with automated isolation and authorization tests at each stage.
 
 The AI feature must remain disabled until its provider, secrets, data integrations, privacy controls, costs and release are explicitly reviewed and approved. Do not apply production database changes, alter production configuration, deploy or merge solely because this plan is documented. The detailed design and implementation boundaries are maintained in [VERITY AI Assistant Architecture](docs/VERITY-AI-ASSISTANT-ARCHITECTURE.md).
+
+
+## VERITY AI engagement notifications and Admin broadcasts — locked product requirement
+
+This extends the existing Notification Centre and browser-push subscription system. It must not create a second notification inbox or bypass existing notification preferences.
+
+### 12-hour and 24-hour engagement messages
+- Provide role-aware, useful VERITY reminders and greetings at the 12-hour and 24-hour inactivity milestones, measured from meaningful user activity rather than blindly sending on a fixed clock to every account.
+- The 12-hour message is a gentle, context-relevant reminder; the 24-hour message is a fresh greeting or useful prompt if the user remains inactive. Deduplicate milestones and enforce a conservative frequency cap so users are not repeatedly messaged for the same inactivity period.
+- Generate original, concise copy in VERITY's helpful, professional brand voice. Use varied wording and original short motivational lines where appropriate; do not recycle generic canned slogans, quote unattributed third-party material, claim the AI personally misses the user, or use guilt/pressure.
+- Tailor the message to the user's verified role and permitted workspace context. Never expose certificate details, student data, private organization information, or other sensitive content on a device lock screen.
+- Respect the user's notification preferences, local timezone and quiet hours. Let users separately control engagement reminders and promotional announcements. Do not send promotional messages to users who have opted out.
+- If the approved AI provider is unavailable or AI is disabled, do not falsely label template copy as AI-generated. Use a small approved fallback library or skip the non-essential engagement message.
+- Use idempotent scheduling/claiming so retries, multiple server instances or worker restarts cannot send duplicate milestone notifications.
+
+### Background Web Push delivery
+- Reuse the existing Notification Centre, `PushSubscription` records, `/api/push/config`, `/api/push/subscribe`, VAPID configuration and `public/sw.js` service worker.
+- A subscribed user may receive push while VERITY is not open, provided the browser/device supports Web Push, notification permission remains granted, the subscription is valid and the operating system allows delivery. Never promise delivery to denied, revoked, expired or unsupported subscriptions.
+- Keep VAPID private keys and Supabase server credentials server-only. Remove expired subscriptions after provider 404/410 responses and record aggregate delivery outcomes without logging subscription secrets.
+- Provide an in-app fallback in the existing Notification Centre. Push permission is explicit and user-controlled; never prompt repeatedly or silently subscribe.
+- Keep notification text privacy-safe and route clicks into the authenticated VERITY application.
+
+### Admin combined marketing and upgrade broadcast
+- Extend the existing Admin announcement/broadcast area so a verified System Administrator can compose one message containing both marketing news and product/plan upgrade information, then target all eligible VERITY users in a single campaign.
+- The composer must support a title, message body, optional destination link, preview, recipient estimate, send-now or scheduled delivery, and a final explicit confirmation. The combined message is one campaign and one user-facing notification, not separate duplicate blasts.
+- "All users" means all eligible recipients for the selected channel: honor category preferences, marketing consent/opt-out, valid push subscriptions and applicable delivery limits. Do not bypass user choices. Promotional upgrade content is treated as marketing for consent and preference purposes.
+- Deliver through the existing in-app Notification Centre and Web Push for subscribed, opted-in recipients. Any email channel must separately respect email consent/preferences and existing provider configuration.
+- Enforce System Administrator authorization on the server for campaign creation and dispatch; hidden UI controls are not authorization. Record campaign creator, audience definition, message/version, schedule, dispatch summary and delivery failures in an auditable campaign history.
+- Provide deduplication, rate limits, unsubscribe/preference handling and safe handling of invalid subscriptions. Never reveal the recipient list to another user or expose personal data in campaign analytics.
+
+### Delivery and release boundaries
+- Inspect and extend the current Notification Centre implementation; do not duplicate it. Existing preference categories currently cover account, certificate, verification, access, support and platform notifications; the implementation must add clear engagement and marketing preference handling without weakening existing security notifications.
+- Build the scheduling/dispatch path as a durable, idempotent server-side worker or database-backed queue. Do not rely on a browser timer or an AI chat session to send background notifications.
+- AI copy generation is optional to the delivery worker and must use the approved server-side AI provider, budget controls and feature flag. AI must not receive unrestricted database access.
+- Add tests for role scoping, consent/opt-out, quiet hours, duplicate prevention, worker retries, invalid push subscriptions, Admin-only broadcast authorization and campaign audit history.
+- These requirements are locked product direction, not a claim that the 12/24-hour scheduler, campaign composer, queue or AI copy generation is implemented. No production migration, environment change, live campaign, or deployment is authorized by this document.
