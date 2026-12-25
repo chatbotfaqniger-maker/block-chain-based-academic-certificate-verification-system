@@ -190,4 +190,4 @@ This HTTP fixture verifies that application logic respects the institution rows 
 
 The engagement reminder queue uses a unique claim token per processing lease. A worker may finish, skip or fail a reminder only while it still owns that exact token. Reclaiming a stale job rotates the token; recording new user activity invalidates any in-flight token. This prevents an expired worker from completing a job that has already been reclaimed by another worker.
 
-The worker contract tests assert that the claimed token is forwarded for success, skip and failure outcomes. The PostgreSQL migration and function behavior still require a completed isolated CI run before release.
+The worker contract tests assert that the claimed token is forwarded for success, skip and failure outcomes. A separate PostgreSQL 16 contract applies the real migration and verifies that stale leases are rotated, old tokens cannot finish reclaimed jobs, current tokens can finish, and new activity invalidates an in-flight token. The CI job is named `engagement-lease-postgres`; its result must be green before release.
