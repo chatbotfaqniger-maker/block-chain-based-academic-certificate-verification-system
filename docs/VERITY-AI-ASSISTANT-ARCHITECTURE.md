@@ -328,3 +328,15 @@ Test 12/24-hour boundaries, inactivity reset, timezones and quiet hours, opt-out
 
 This section is a product requirement. It does not assert that the scheduler, durable queue, campaign UI or AI content generation is currently implemented or enabled. Production schema changes, secret/configuration changes, sending live notifications and deployment require separate review and approval.
 \n### Implemented campaign foundation\n- Added an Admin-only campaign composer for a single announcement sent via in-app Notification Centre, email, or both.\n- Added per-channel eligibility preview and immediate-send confirmation.\n- Server dispatch rechecks marketing consent and each channel preference; campaign and recipient outcomes are recorded for audit/history.\n- Activity is recorded on authenticated workspace navigation to reset the 12/24-hour inactivity cycle.\n- Immediate campaign delivery is implemented; scheduling, durable retry processing, and end-to-end validation remain incomplete.\n
+
+## 13. Privacy-preserving answer feedback (implemented foundation)
+
+The assistant now offers helpful / not-helpful feedback on grounded answers. Feedback is an evaluation signal only; it does not publish knowledge, alter retrieval rankings automatically, train a model or change user permissions.
+
+- The API derives authenticated user identity and experience from the verified session; visitor feedback remains anonymous.
+- The database stores a SHA-256 fingerprint of the displayed answer, rating, optional reason, approved source paths, experience category and timestamp. It does not store the raw answer, question or conversation transcript.
+- Only the server service role can insert/read feedback. RLS is enabled and public, anonymous and authenticated table privileges are revoked.
+- Not-helpful feedback requires a reason. Source paths are allowlisted to the current approved User Guide.
+- A future Admin knowledge console may aggregate these signals, but must apply minimum cohort thresholds and data minimization before displaying trends. No feedback is automatically treated as truth or used for model training.
+
+This is a foundation only: reviewer queues, feedback clustering, evaluation dashboards, knowledge publishing and re-index workflows remain future phases.
