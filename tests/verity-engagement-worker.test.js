@@ -52,3 +52,24 @@ test("engagement worker records delivery failures for retry", async () => {
   assert.equal(finished.p_status, "FAILED");
   assert.match(finished.p_error, /push provider unavailable/);
 });
+
+test("engagement worker records an ineligible reminder as skipped", async () => {
+  let finished;
+  const client = {
+    async rpc(name, args) {
+      if (name === "claim_verity_engagement_jobs") return { data: [{ id: "job-3", userId: "user-3", milestoneHours: 12, attempts: 1 }], error: null };
+      if (name === "finish_verity_engagement_job") { finished = args; return { data: null, error: null }; }
+      throw new Error("Unexpected RPC " + name);
+    }
+  };
+  const stop = startVerityEngagementWorker({
+    client,
+    deliver: async () => ({ status: "SKIPPED", reason: "User opted out." }),
+    logger: { info() {}, error() {} },
+    pollIntervalMs: 5
+  });
+  for (let i = 0; i < 30 && !finished; i += 1) await new Promise(resolve => setTimeout(resolve, 2));
+  await stop();
+  assert.equal(finished.p_status, "SKIPPED");
+  assert.equal(finished.p_error, "User opted out.");
+});
