@@ -208,17 +208,15 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
       // Institution staff are graduate-role accounts in VERITY's canonical
       // role model. Add only the read-only institution aggregates permitted by
       // their active OrganizationStaff assignment; never elevate their role.
-      const assignedStaff=await activeStaffFor(workspaceClient,workspaceUser.id);
-      const readableOrganizationIds=staffAnalyticsOrganizationIds(assignedStaff);
-      if(readableOrganizationIds.length){
-        const {data:organizations,error:organizationError}=await workspaceClient
-          .from("Organization").select("id")
-          .in("id",readableOrganizationIds).eq("status","APPROVED").eq("type","INSTITUTION");
-        if(organizationError)throw organizationError;
-        const scopedOrganizationIds=(organizations||[])
-          .map(organization=>organization.id)
-          .filter(id=>readableOrganizationIds.includes(id));
-        if(scopedOrganizationIds.length){
+      const {data:organizations,error:organizationError}=await workspaceClient
+        .from("Organization").select("id,status,type")
+        .eq("status","APPROVED").eq("type","INSTITUTION");
+      if(organizationError)throw organizationError;
+      // Organization RLS returns only the institutions this graduate-role
+      // account owns or is actively assigned to read. This avoids relying on
+      // direct SELECT access to the private OrganizationStaff assignment table.
+      const scopedOrganizationIds=staffAnalyticsOrganizationIds(organizations);
+      if(scopedOrganizationIds.length){
           const perInstitution=await Promise.all(scopedOrganizationIds.map(async organizationId=>{
             const [credentials,activeCount,revokedCount]=await Promise.all([
               count("Certificate",[["organizationId",organizationId]]),
