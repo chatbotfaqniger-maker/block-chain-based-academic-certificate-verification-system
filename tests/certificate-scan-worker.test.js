@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import net from "node:net";
 import { createClamDScanner, processCertificateScanJob } from "../server/certificate-scan-worker.js";
 
-const bytes = Buffer.from("%PDF-1.7\\nVERITY test certificate\\n");
+const bytes = Buffer.from("%PDF-1.7\nVERITY test certificate\n");
 const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
 
 function fakeClient({ storedBytes = bytes, storedSha = sha256, sizeBytes = bytes.length } = {}) {
@@ -89,12 +89,12 @@ test("ClamD client sends VERSION and framed INSTREAM bytes before accepting CLEA
     let data = Buffer.alloc(0);
     socket.on("data", chunk => {
       data = Buffer.concat([data, chunk]);
-      if (data.equals(Buffer.from("zVERSION\\0"))) {
+      if (data.equals(Buffer.from("zVERSION\0"))) {
         seen.push("VERSION");
-        socket.end(Buffer.from("ClamAV 1.5.5/28112/Fri Dec 25 2026\\0"));
+        socket.end(Buffer.from("ClamAV 1.5.5/28112/Fri Dec 25 2026\0"));
         return;
       }
-      const prefix = Buffer.from("zINSTREAM\\0");
+      const prefix = Buffer.from("zINSTREAM\0");
       if (data.length < prefix.length || !data.subarray(0, prefix.length).equals(prefix)) return;
       let offset = prefix.length;
       const body = [];
@@ -104,7 +104,7 @@ test("ClamD client sends VERSION and framed INSTREAM bytes before accepting CLEA
         if (size === 0) {
           seen.push("INSTREAM");
           assert.deepEqual(Buffer.concat(body), bytes);
-          socket.end(Buffer.from("stream: OK\\0"));
+          socket.end(Buffer.from("stream: OK\0"));
           return;
         }
         if (offset + size > data.length) return;
