@@ -30,6 +30,9 @@ jobs:
       - name: Resolve a temporary lockfile without running package scripts
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
+      - name: Verify a clean install from the generated lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Capture full dependency audit
         run: npm audit --json > full-audit.json || true
 
