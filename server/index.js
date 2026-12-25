@@ -22,6 +22,7 @@ import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
 import { loadApprovedKnowledge, normalizeQuestion, containsSensitiveCredential, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
 import { startVerityEngagementWorker } from "./verity-engagement-worker.js";
+import { startVerityCampaignWorker } from "./verity-campaign-worker.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -36,6 +37,7 @@ const STUDENT_IMPORT_WORKER_ENABLED = process.env.ENABLE_STUDENT_IMPORT_WORKER =
 const BULK_CERTIFICATE_WORKER_ENABLED = process.env.ENABLE_BULK_CERTIFICATE_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const CERTIFICATE_SCAN_WORKER_ENABLED = process.env.ENABLE_CERTIFICATE_SCAN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.CLAMD_HOST);
 const VERITY_ENGAGEMENT_WORKER_ENABLED = process.env.ENABLE_VERITY_ENGAGEMENT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+const VERITY_CAMPAIGN_WORKER_ENABLED = process.env.ENABLE_VERITY_CAMPAIGN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const makeClient = (accessToken) => {
   if (!configured) throw new Error("Supabase is not configured. Add the Project URL and Publishable Key.");
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -2372,6 +2374,7 @@ let stopStudentImportWorker=null;
 let stopBulkCertificateWorker=null;
 let stopCertificateScanWorker=null;
 let stopVerityEngagementWorker=null;
+let stopVerityCampaignWorker=null;
 async function start(){
   if(!configured) throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   const chain=await connectChain();
@@ -2414,6 +2417,54 @@ async function start(){
     console.log("Certificate malware scanner: enabled (ClamAV worker; private TCP endpoint; SHA-256 verified before scan).");
   }else{
     console.log("Certificate malware scanner: disabled; requires ENABLE_CERTIFICATE_SCAN_WORKER=true, CLAMD_HOST on a private network, and a server-only Supabase service key.");
+  }
+  if(VERITY_CAMPAIGN_WORKER_ENABLED){
+    const workerClient=makeServerClient();
+    const nodemailer=(await import("nodemailer")).default;
+    const smtpReady=["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].every(k=>Boolean(process.env[k]));
+    let transporter=null;
+    if(smtpReady)transporter=nodemailer.createTransport({
+      host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT),
+      secure:String(process.env.SMTP_SECURE||"false")==="true",
+      auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}
+    });
+    const escapeCampaignHtml=value=>String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    const deliverCampaignRecipient=async recipient=>{
+      const [{data:user,error:userError},{data:settings,error:settingsError},{data:pref,error:prefError}]=await Promise.all([
+        workerClient.from("User").select("id,email").eq("id",recipient.userId).maybeSingle(),
+        workerClient.from("UserNotificationSettings").select("marketingEnabled").eq("userId",recipient.userId).maybeSingle(),
+        workerClient.from("NotificationPreference").select("inAppEnabled,emailEnabled").eq("userId",recipient.userId).eq("category","PLATFORM").maybeSingle()
+      ]);
+      if(userError)throw userError;if(settingsError)throw settingsError;if(prefError)throw prefError;
+      if(!user||settings?.marketingEnabled!==true)return {status:"SKIPPED",reason:"Marketing consent is no longer enabled."};
+      if(recipient.channel==="IN_APP"){
+        if(pref?.inAppEnabled===false)return {status:"SKIPPED",reason:"In-app platform notifications are disabled."};
+        const {error}=await workerClient.from("Notification").upsert({
+          id:recipient.id,userId:recipient.userId,type:"PLATFORM_ANNOUNCEMENT",category:"PLATFORM",
+          title:recipient.title,body:recipient.body,url:recipient.url||"/",
+          metadata:{campaignId:recipient.campaignId},createdAt:new Date().toISOString()
+        },{onConflict:"id",ignoreDuplicates:true});
+        if(error)throw error;
+        return {status:"SENT"};
+      }
+      if(recipient.channel==="EMAIL"){
+        if(pref?.emailEnabled!==true||!user.email)return {status:"SKIPPED",reason:"Email preference or address is unavailable."};
+        if(!transporter)throw new Error("Campaign SMTP transport is not configured.");
+        const textBody=recipient.body+(recipient.url?"\\n\\nOpen VERITY: "+recipient.url:"");
+        await transporter.sendMail({
+          from:process.env.SMTP_FROM,to:user.email,subject:recipient.title,
+          messageId:"<verity-campaign-"+recipient.id+"@"+String(process.env.SMTP_FROM).split("@").pop()+">",
+          text:textBody,
+          html:"<div style=\\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65\\"><div style=\\"background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700\\">VERITY</div><div style=\\"padding:26px\\"><h2>"+escapeCampaignHtml(recipient.title)+"</h2><p>"+escapeCampaignHtml(recipient.body).replace(/\\n/g,"<br>")+"</p>"+(recipient.url?"<p><a href=\\""+escapeCampaignHtml(recipient.url)+"\\">Open VERITY</a></p>":"")+"<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>"
+        });
+        return {status:"SENT"};
+      }
+      return {status:"SKIPPED",reason:"Unsupported campaign channel."};
+    };
+    stopVerityCampaignWorker=startVerityCampaignWorker({client:workerClient,deliver:deliverCampaignRecipient});
+    console.log("VERITY Admin campaign delivery: enabled (durable queue, consent recheck and bounded retry).");
+  }else{
+    console.log("VERITY Admin campaign delivery: disabled; requires ENABLE_VERITY_CAMPAIGN_WORKER=true and a server-only Supabase service key after the queue migration and SMTP setup are reviewed.");
   }
   if(VERITY_ENGAGEMENT_WORKER_ENABLED){
     const workerClient=makeServerClient();
@@ -2466,6 +2517,7 @@ async function start(){
     try{await stopBulkCertificateWorker?.();}catch(error){console.error("Bulk certificate worker shutdown failed:",error);}
     try{await stopCertificateScanWorker?.();}catch(error){console.error("Certificate scanner worker shutdown failed:",error);}
     try{await stopVerityEngagementWorker?.();}catch(error){console.error("VERITY engagement worker shutdown failed:",error);}
+    try{await stopVerityCampaignWorker?.();}catch(error){console.error("VERITY campaign worker shutdown failed:",error);}
     server.close(()=>process.exit(0));
   };
   process.once("SIGTERM",()=>shutdown("SIGTERM"));
