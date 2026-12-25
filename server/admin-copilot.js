@@ -24,14 +24,14 @@ export function buildAdminCopilotAlerts({
       id: "stale-organization-review:" + row.id,
       type: "STALE_ORGANIZATION_REVIEW",
       severity: "WARNING",
-      title: "Institution approval has been pending for more than 7 days",
-      summary: "An institution remains in the pending review state beyond the 7-day monitoring threshold.",
+      title: "Institution was created more than 7 days ago and remains pending",
+      summary: "The institution record is older than the 7-day monitoring threshold and is currently marked PENDING. The record creation time is used as the age signal.",
       recommendation: "Review the institution in the existing approval workflow. No approval or status change has been made.",
       evidence: {
         sourceTable: "Organization",
         recordId: row.id,
         observedStatus: "PENDING",
-        eventAt: created.toISOString(),
+        recordCreatedAt: created.toISOString(),
         observedAt: observed.toISOString()
       }
     });
