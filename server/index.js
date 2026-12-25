@@ -262,6 +262,7 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
     }
     if(facts.length){
       const answer="Here is the current read-only overview for "+scope+":\n"+facts.map(([label,value])=>"• "+label+": "+value.toLocaleString()).join("\n")+"\n\nThese figures were retrieved from VERITY at "+new Date().toISOString()+".";
+      res.setHeader("Cache-Control","no-store");
       return res.json({status:"answered",answer,citations:[{id:"LIVE1",title:"Live workspace data",source:"VERITY authenticated database"}]});
     }
   }
