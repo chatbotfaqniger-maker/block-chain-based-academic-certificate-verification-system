@@ -83,6 +83,11 @@ create table if not exists public."NotificationCampaign" (
   "createdAt" timestamptz not null default now(),
   "updatedAt" timestamptz not null default now()
 );
+alter table public."NotificationCampaign"
+  add column if not exists "channels" text[] not null default array['IN_APP']::text[];
+alter table public."NotificationCampaign"
+  add constraint "NotificationCampaign_channels_check"
+  check ("channels" <@ array['IN_APP','EMAIL']::text[] and cardinality("channels") between 1 and 2);
 create index if not exists "NotificationCampaign_schedule_idx"
   on public."NotificationCampaign" ("scheduledAt")
   where "status" = 'SCHEDULED';
