@@ -1,0 +1,149 @@
+# VERITY Security, Tenant Isolation and Intelligence Acceptance Plan
+
+**Status:** Test specification added to PR #22. This document is not evidence that the tests have passed.  
+**Environment:** Disposable, production-shaped local/CI PostgreSQL and test accounts only.  
+**Release rule:** Keep PR #22 Draft. Do not apply migrations to Supabase production, enable workers or AI, send notifications, merge, or deploy as part of this test plan.
+
+## 1. Test fixture
+
+Create two unrelated approved academic institutions (Tenant A and Tenant B) with distinct owners, staff assignments, graduates, certificates and private document objects. Add an unapproved institution as a negative control.
+
+Use separate identities for:
+
+- Tenant A owner.
+- Tenant A staff with `certificates:read` only.
+- Tenant A staff with both `certificates:read` and `documents:download`.
+- Suspended/revoked Tenant A staff.
+- Tenant B owner and staff.
+- Tenant A and Tenant B graduates.
+- Employer/verifier organization owner with and without an active graduate consent grant.
+- Institution ICT staff with roster-only permissions.
+- VERITY System Administrator.
+- Unauthenticated visitor.
+
+Use synthetic records and storage objects only. Never copy production student records, credentials, tokens, documents or secrets into the fixture.
+
+## 2. Institution staff authorization
+
+Run each case through the HTTP API and directly through the authenticated Supabase Data API. UI hiding is not an authorization test.
+
+| Case | Expected result |
+|---|---|
+| Owner lists/manages staff for their own approved institution | Allowed by the owner workflow |
+| Owner attempts to manage Tenant B staff by changing an ID | Denied; no Tenant B data returned or changed |
+| Active staff with `certificates:read` reads an authorized certificate/document record | Allowed only within the assigned approved institution |
+| Read-only staff downloads the private document object | Denied |
+| Staff with both supported permissions downloads an authorized private object | Allowed only when certificate, document metadata, organization and storage path all match |
+| Staff attempts certificate issuance, template activation, revocation, roster administration or owner-only approval | Denied unless a separately implemented capability explicitly grants it |
+| Suspended, revoked, malformed or duplicate permission assignment | Denied |
+| Staff assignment belongs to a pending, suspended or non-institution organization | Denied |
+| Staff submits an unsupported permission or downloads without read permission | Rejected by API and database constraints |
+| Graduate or unrelated user changes the staff assignment owner/organization | Denied |
+
+Verify that staff permissions are re-read from authoritative records and that suspension/revocation takes effect without trusting stale browser state.
+
+## 3. Institution ICT authorization (separate permission model)
+
+Do not conflate `OrganizationStaff` certificate permissions with `InstitutionICTStaff` roster/recovery permissions.
+
+- `roster:manage` permits only the documented roster-management actions.
+- `registration:recover` permits only the documented recovery actions.
+- Neither permission grants certificate read/download, issuance, revocation, template activation, or platform administration.
+- A user with no active ICT assignment, an invalid permission set, or an assignment to another institution must fail closed.
+- Every roster query and mutation must bind the target record to the resolved institution ID on the server.
+- Cross-institution roster IDs, activation-token IDs and recovery-case IDs must return no data and cause no mutation.
+- Recovery requiring two-person approval must reject the same person acting as both reviewers.
+
+## 4. Tenant isolation and object-level authorization
+
+For every tenant-owned endpoint and table, attempt cross-tenant access by changing path IDs, query parameters, request bodies, certificate IDs, organization IDs, roster IDs, grant IDs and storage object paths.
+
+Required checks:
+
+1. Tenant A cannot read, update, delete, export, count or infer Tenant B private records.
+2. Tenant A cannot create a row referencing Tenant B's organization or certificate.
+3. A document row must reference a certificate from the same organization; mismatched insert/update must fail at the database trigger.
+4. A storage object must match the same organization ID, certificate ID, document storage path and required access policy.
+5. Employer document access requires an approved, unexpired grant for that exact certificate and employer organization.
+6. Graduate access is limited to their own credential.
+7. Admin access is platform-wide only through the explicit administrator authorization path.
+8. Public verification exposes only the approved public projection, never private documents, roster rows, contact details or internal audit metadata.
+
+Test SELECT, INSERT, UPDATE and DELETE separately. For UPDATE, verify both row visibility and the new-row `WITH CHECK` condition. Verify zero-row updates are treated as denied, not as successful changes.
+
+## 5. VERITY AI and Admin Copilot authorization
+
+- Derive identity and role from a verified Supabase session and the canonical server-side profile. Ignore browser-supplied role, organization, tenant, permission, owner and scope fields.
+- Visitor answers use published public knowledge only.
+- Graduate analysis is limited to the signed-in graduate's own records and consent history.
+- Institution owner analysis is limited to the institution owned by that user.
+- Institution staff analysis is unavailable until the server resolves the active staff assignment and intersects each requested metric with the exact granted permissions and organization scope. Do not silently treat staff as institution owners.
+- Employer analysis is limited to the employer's own verification activity and valid consent grants.
+- Admin Copilot must have a dedicated server-side ADMIN authorization boundary, platform-level read-only data access, explicit evidence references and no arbitrary model-generated SQL.
+- A non-admin must be denied even if the request body says `role: ADMIN`, the UI selects Admin Copilot, or the user supplies an administrator email/name.
+- Missing, conflicting, stale or unauthorized scope must fail closed.
+- Model output must not be treated as evidence. Metrics and findings must be assembled from authorized server queries; cite the source record/query window and collection timestamp.
+- No AI route may grant permissions, approve organizations, issue/revoke credentials, change security settings or edit audit evidence.
+
+**Current implementation note from static review:** `POST /api/ai/chat` verifies a supplied session and has a fixed-query aggregate branch for graduates, employer owners and administrators. The reviewed branch does not yet demonstrate a dedicated Admin Copilot endpoint or a staff-specific analytics scope. These are open implementation/test gaps, not passed capabilities.
+
+## 6. Evidence-backed proactive alerts
+
+For each alert type, use deterministic synthetic source events and verify:
+
+- Trigger condition and severity are deterministic and documented.
+- Alert includes tenant/audience, event time, detection time, source record reference, query window, evidence summary, freshness and limitations.
+- The recipient is authorized for the source record and alert scope.
+- A Tenant A event never appears in Tenant B's alert feed, email, push payload or report.
+- Duplicate source events and worker retries do not create duplicate alerts.
+- Missing or stale source data produces an explicit unavailable/low-confidence result, not a fabricated alert.
+- Findings are advisory; they do not automatically accuse a user or change account/certificate status.
+- Notification category preferences, marketing consent where relevant, quiet hours and channel-specific preferences are respected.
+- Expired push subscriptions are handled without exposing subscription secrets.
+- Alert acknowledgement and any follow-up action are separately authorized and auditable.
+
+## 7. Database and migration verification
+
+Against a disposable PostgreSQL database with the same supported extensions and roles:
+
+- Apply the complete migration chain in order and record the exact migration list.
+- Verify all exposed tables have RLS enabled and expected policies.
+- Inspect every relevant policy for tenant predicates and UPDATE `USING` plus `WITH CHECK`.
+- Inspect views for `security_invoker = true` or appropriate revocation/unexposed-schema protections.
+- Review every `SECURITY DEFINER` function for a pinned search path, minimal grants, explicit authorization and a justified RLS bypass.
+- Confirm privileged queue RPCs are executable only by `service_role`, and ordinary users cannot claim or finish jobs.
+- Verify constraints, foreign keys, indexes, trigger behavior, idempotency, lease expiry, stale-lease recovery and bounded retries.
+- Run the Supabase security advisors against the isolated project and resolve findings before release.
+
+Do not use `apply_migration` against production. This plan does not authorize any production migration or configuration change.
+
+## 8. Admin Copilot and alert release gates
+
+The Admin Copilot is not release-ready until it demonstrates:
+
+- Dedicated ADMIN-only server authorization.
+- Platform-wide read-only operational snapshots from fixed, reviewed queries.
+- Evidence-linked findings with timestamp and source freshness.
+- Explicit distinction between measured facts, risk signals and recommendations.
+- Redaction of secrets and unnecessary personal data.
+- Rate limits, timeouts, audit-safe logging and provider budget controls.
+- No arbitrary SQL, privileged mutations or model-controlled tool execution.
+
+Proactive alerts are not release-ready until trigger tests, tenant-delivery isolation, deduplication, preferences, retries and audit evidence all pass.
+
+## 9. Evidence record to attach before review
+
+Record the following in the PR before changing Draft status:
+
+- Commit SHA tested.
+- Disposable database engine/version and migration list.
+- Test command and complete pass/fail summary.
+- API authorization matrix results by role.
+- Cross-tenant negative-test results.
+- Storage object-path and graduate-consent test results.
+- Supabase advisor output.
+- Admin Copilot authorization/evidence tests.
+- Alert trigger, delivery, deduplication and preference tests.
+- Known failures, waived tests (with owner and rationale), and remediation commits.
+
+A static code review, a green unit-test suite, or a UI screenshot alone does not prove tenant isolation. Keep PR #22 Draft until all applicable gates are supported by recorded evidence.
