@@ -2278,10 +2278,12 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
   throw campaignError;
  }
  const rows=selected.map(x=>({id:crypto.randomUUID(),campaignId:id,userId:x.userId,channel:x.channel,status:"PENDING",attempts:0,nextAttemptAt:now,createdAt:now}));
- const {error:recipientError}=await db.from("NotificationCampaignRecipient").insert(rows);
- if(recipientError){
-  await db.from("NotificationCampaign").update({status:"FAILED",updatedAt:new Date().toISOString()}).eq("id",id);
-  throw recipientError;
+ for(let offset=0;offset<rows.length;offset+=500){
+  const {error:recipientError}=await db.from("NotificationCampaignRecipient").insert(rows.slice(offset,offset+500));
+  if(recipientError){
+   await db.from("NotificationCampaign").update({status:"FAILED",updatedAt:new Date().toISOString()}).eq("id",id);
+   throw recipientError;
+  }
  }
  await audit(q.supabase,q.user.id,"ADMIN_MARKETING_CAMPAIGN_QUEUED","NotificationCampaign",id,{channels:b.channels,recipientCount:selected.length});
  s.status(202).json({campaign:{id,title:b.title,status:"PROCESSING",recipientCount:selected.length,sentCount:0,failedCount:0},queued:true});
