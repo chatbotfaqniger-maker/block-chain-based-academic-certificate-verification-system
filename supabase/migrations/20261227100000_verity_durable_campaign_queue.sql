@@ -50,7 +50,7 @@ returns table (
 language plpgsql
 security invoker
 set search_path = ''
-as $
+as $$
 begin
   return query
   with due as (
@@ -94,7 +94,7 @@ returns void
 language plpgsql
 security invoker
 set search_path = ''
-as $
+as $$
 declare
   v_campaign_id uuid;
 begin
