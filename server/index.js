@@ -13,7 +13,7 @@ import { createVerityMarketingMp4 } from "./marketing-video.js";
 import { connectChain, chainStatus, issueOnChain, revokeOnChain, verifyOnChain } from "./chain.js";
 import { STAFF_PERMISSIONS, isValidStaffPermissions, hasStaffPermission } from "./staff-permissions.js";
 import { staffAnalyticsOrganizationIds } from "./ai-workspace-scope.js";
-import { buildAdminCopilotAlerts } from "./admin-copilot.js";
+import { buildAdminCopilotAlerts, buildAdminCopilotBriefing } from "./admin-copilot.js";
 import { isCertificateAccessActive } from "./certificate-access.js";
 import { parseRosterCsv } from "./student-roster.js";
 import { createVerificationRateLimiter } from "./rate-limits.js";
@@ -352,17 +352,20 @@ app.get("/api/admin/copilot/briefing",auth,roles("ADMIN"),run(async(req,res)=>{
       return result.count||0;
     })()
   ]);
-  const metrics=[
-    {key:"organizations_total",label:"Organizations",value:organizations,sourceTable:"Organization",filters:[]},
-    {key:"institutions_pending",label:"Institutions awaiting review",value:pendingInstitutions,sourceTable:"Organization",filters:{type:"INSTITUTION",status:"PENDING"}},
-    {key:"institutions_approved",label:"Approved institutions",value:approvedInstitutions,sourceTable:"Organization",filters:{type:"INSTITUTION",status:"APPROVED"}},
-    {key:"credentials_total",label:"Credentials",value:credentials,sourceTable:"Certificate",filters:[]},
-    {key:"credentials_active",label:"Active credentials",value:activeCredentials,sourceTable:"Certificate",filters:{status:"ACTIVE"}},
-    {key:"credentials_revoked",label:"Revoked credentials",value:revokedCredentials,sourceTable:"Certificate",filters:{status:"REVOKED"}},
-    {key:"verifications_7d",label:"Verifications in the last 7 days",value:verificationsLast7Days,sourceTable:"Verification",filters:{createdAtGte:since}}
-  ];
+  const briefing=buildAdminCopilotBriefing({
+    collectedAt,
+    counts:{
+      organizations_total:organizations,
+      institutions_pending:pendingInstitutions,
+      institutions_approved:approvedInstitutions,
+      credentials_total:credentials,
+      credentials_active:activeCredentials,
+      credentials_revoked:revokedCredentials,
+      verifications_7d:verificationsLast7Days
+    }
+  });
   res.setHeader("Cache-Control","no-store");
-  res.json({status:"ok",scope:"platform",readOnly:true,collectedAt:collectedAt.toISOString(),window:{from:since,to:collectedAt.toISOString()},metrics});
+  res.json(briefing);
 }));
 
 app.get("/api/admin/copilot/alerts",auth,roles("ADMIN"),run(async(req,res)=>{
