@@ -2203,14 +2203,24 @@ app.post("/api/issues/:id/read",auth,run(async(q,s)=>{
  if(error)throw error;s.json({lastReadAt:now});
 }));
 async function getEligibleMarketingRecipients(db){
- const [{data:users,error:userError},{data:settings,error:settingsError},{data:prefs,error:prefsError}]=await Promise.all([
-  db.from("User").select("id,email,fullName").limit(5000),
-  db.from("UserNotificationSettings").select("userId,marketingEnabled").eq("marketingEnabled",true),
-  db.from("NotificationPreference").select("userId,inAppEnabled,emailEnabled").eq("category","PLATFORM")
+ const fetchAll=async build=>{
+  const rows=[];let from=0;
+  while(true){
+   const {data,error}=await build().range(from,from+999);
+   if(error)throw error;
+   rows.push(...(data||[]));
+   if(!data||data.length<1000)break;
+   from+=1000;
+  }
+  return rows;
+ };
+ const [users,settings,prefs]=await Promise.all([
+  fetchAll(()=>db.from("User").select("id,email,fullName").order("id")),
+  fetchAll(()=>db.from("UserNotificationSettings").select("userId,marketingEnabled").eq("marketingEnabled",true).order("userId")),
+  fetchAll(()=>db.from("NotificationPreference").select("userId,inAppEnabled,emailEnabled").eq("category","PLATFORM").order("userId"))
  ]);
- if(userError)throw userError;if(settingsError)throw settingsError;if(prefsError)throw prefsError;
- const optedIn=new Set((settings||[]).map(x=>x.userId)),prefMap=new Map((prefs||[]).map(x=>[x.userId,x]));
- return (users||[]).filter(u=>optedIn.has(u.id)).map(u=>{
+ const optedIn=new Set(settings.map(x=>x.userId)),prefMap=new Map(prefs.map(x=>[x.userId,x]));
+ return users.filter(u=>optedIn.has(u.id)).map(u=>{
   const pref=prefMap.get(u.id)||{};
   return {id:u.id,email:u.email,fullName:u.fullName,inApp:pref.inAppEnabled!==false,emailEnabled:pref.emailEnabled===true};
  }).filter(u=>u.inApp||Boolean(u.email&&u.emailEnabled));
