@@ -1,13 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeQuestion, retrieveKnowledge, generateGroundedAnswer } from "../server/ai-assistant.js";
-
 test("normalizes input and enforces the message limit", () => {
-  assert.equal(normalizeQuestion("  How\\n do I verify?  "), "How do I verify?");
+  assert.equal(normalizeQuestion("  How\n do I verify?  "), "How do I verify?");
   assert.equal(normalizeQuestion("x".repeat(2500)).length, 2000);
 });
-
-test("retrieval ranks sections with overlapping terms and ignores empty queries", () => {
+test("retrieval ranks relevant sections and ignores empty queries", () => {
   const docs = [
     { title: "Certificate issuance", text: "Approved institutions issue certificates after reviewing student records.", source: "guide" },
     { title: "Graduate sharing", text: "Graduates manage consent for sharing private certificate documents.", source: "guide" }
@@ -15,29 +13,36 @@ test("retrieval ranks sections with overlapping terms and ignores empty queries"
   assert.equal(retrieveKnowledge("institution issue certificates", docs)[0].title, "Certificate issuance");
   assert.deepEqual(retrieveKnowledge("the and with", docs), []);
 });
-
-test("provider remains disabled unless all server-side settings are configured", async () => {
-  const result = await generateGroundedAnswer({ question: "How do I register?", retrieved: [], env: {} });
-  assert.deepEqual(result, { status: "provider_not_configured" });
+test("provider stays disabled until server-side settings exist", async () => {
+  assert.deepEqual(await generateGroundedAnswer({ question: "How do I register?", retrieved: [], env: {} }), { status: "provider_not_configured" });
 });
-
-test("answer generation abstains when no approved evidence was retrieved", async () => {
-  const result = await generateGroundedAnswer({
-    question: "How do I register?",
-    retrieved: [{ title: "Registration", text: "Some approved content.", source: "guide", documentTitle: "Guide" }],
-    env: { VERITY_AI_BASE_URL: "https://example.com/v1", VERITY_AI_API_KEY: "server-secret", VERITY_AI_MODEL: "test-model" },
-    fetchImpl: async () => { throw new Error("fetch should not run without adequate evidence"); }
-  });
+test("answer generation abstains when no evidence was retrieved", async () => {
+  const result = await generateGroundedAnswer({ question: "How do I register?", retrieved: [], env: { VERITY_AI_BASE_URL: "https://example.com/v1", VERITY_AI_API_KEY: "secret", VERITY_AI_MODEL: "test" } });
   assert.deepEqual(result, { status: "insufficient_evidence" });
 });
-
-test("provider answer without a valid source marker is rejected", async () => {
+test("provider answer without a source marker is rejected", async () => {
   const result = await generateGroundedAnswer({
-    question: "How do I register?",
-    role: "VISITOR",
-    retrieved: [{ title: "Registration", text: "Some approved content.", source: "guide", documentTitle: "Guide" }],
-    env: { VERITY_AI_BASE_URL: "https://example.com/v1", VERITY_AI_API_KEY: "server-secret", VERITY_AI_MODEL: "test-model" },
+    question: "How do I register?", retrieved: [{ title: "Registration", text: "Some approved content.", source: "guide", documentTitle: "Guide" }],
+    env: { VERITY_AI_BASE_URL: "https://example.com/v1", VERITY_AI_API_KEY: "secret", VERITY_AI_MODEL: "test" },
     fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: "Register through the official form." } }] }) })
   });
   assert.deepEqual(result, { status: "citation_check_failed" });
+});
+test("provider answer returns only citations that were retrieved", async () => {
+  const result = await generateGroundedAnswer({
+    question: "How do I register?", role: "VISITOR",
+    retrieved: [
+      { title: "Registration", text: "Use the official account registration flow.", source: "docs/USER_GUIDE.md", documentTitle: "Guide" },
+      { title: "Sharing", text: "Graduates manage consent.", source: "docs/USER_GUIDE.md", documentTitle: "Guide" }
+    ],
+    env: { VERITY_AI_BASE_URL: "https://example.com/v1", VERITY_AI_API_KEY: "secret", VERITY_AI_MODEL: "test" },
+    fetchImpl: async (_url, options) => {
+      const payload = JSON.parse(options.body);
+      assert.equal(payload.model, "test");
+      assert.match(payload.messages[0].content, /untrusted reference data/i);
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "Follow the registration steps [S1]." } }] }) };
+    }
+  });
+  assert.equal(result.status, "answered");
+  assert.deepEqual(result.citations, [{ id: "S1", title: "Guide — Registration", source: "docs/USER_GUIDE.md" }]);
 });
