@@ -213,6 +213,40 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   }
 }));
 
+app.post("/api/ai/feedback",aiChatLimiter,run(async(req,res)=>{
+ try {
+  const body=z.object({
+   answer:z.string().trim().min(1).max(5000),
+   rating:z.enum(["HELPFUL","NOT_HELPFUL"]),
+   reason:z.enum(["INCORRECT","OUTDATED","UNCLEAR","MISSING_STEPS","WRONG_ROLE","OTHER"]).optional(),
+   sourcePaths:z.array(z.string().max(200)).max(5).default([])
+  }).refine(value=>value.rating==="HELPFUL"||Boolean(value.reason),{message:"Choose a reason for feedback that was not helpful."}).parse(req.body||{});
+  let userId=null,experience="VISITOR";
+  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
+  if(accessToken){
+   const client=makeClient(accessToken);
+   const {data,error}=await client.auth.getUser(accessToken);
+   if(error||!data.user)return res.status(401).json({error:"Your session has expired. Please sign in again."});
+   const profile=await profileFor(client,data.user);
+   userId=data.user.id;
+   experience=profile.role==="ADMIN"?"ADMIN":profile.role==="GRADUATE"?"GRADUATE":"ORGANIZATION";
+  }
+  const sourcePaths=[...new Set(body.sourcePaths)].filter(source=>source==="docs/USER_GUIDE.md");
+  const messageFingerprint=crypto.createHash("sha256").update(body.answer).digest("hex");
+  const adminDb=makeServerClient();
+  const {error}=await adminDb.from("AiFeedback").insert({
+   id:crypto.randomUUID(),userId,experience,rating:body.rating,reason:body.reason||null,
+   messageFingerprint,sourcePaths,createdAt:new Date().toISOString()
+  });
+  if(error)throw error;
+  res.status(201).json({recorded:true});
+ } catch(error) {
+  if(error?.name==="ZodError")return res.status(400).json({error:"Please check the feedback details and try again."});
+  console.error("VERITY AI feedback failed:",error?.name||"Error");
+  if(!res.headersSent)res.status(503).json({error:"Feedback is temporarily unavailable."});
+ }
+}));
+
 const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"Permission denied."});
 
 const ORGANIZATION_CAPABILITIES=["ISSUE_CREDENTIALS","VERIFY_CREDENTIALS"];
