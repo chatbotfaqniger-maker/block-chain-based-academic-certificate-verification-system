@@ -2088,14 +2088,21 @@ app.get("/api/issues/:id/attachments",auth,run(async(q,s)=>{
 }));
 
 async function sendVerityPush(userIds,payload){
- if(!SUPABASE_SERVER_KEY||!process.env.VAPID_PUBLIC_KEY||!process.env.VAPID_PRIVATE_KEY)return;
- try{
-  const webpush=(await import("web-push")).default;
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT||"mailto:admin@verity.local",process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
-  const adminDb=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-  const {data:rows}=await adminDb.from("PushSubscription").select("id,userId,subscription").in("userId",userIds);
-  await Promise.all((rows||[]).map(async row=>{try{await webpush.sendNotification(row.subscription,JSON.stringify(payload));}catch(err){if(err.statusCode===404||err.statusCode===410)await adminDb.from("PushSubscription").delete().eq("id",row.id);}}));
- }catch(err){console.error("VERITY push delivery:",err.message);}
+ if(!SUPABASE_SERVER_KEY||!process.env.VAPID_PUBLIC_KEY||!process.env.VAPID_PRIVATE_KEY)throw new Error("Web Push is not configured.");
+ const webpush=(await import("web-push")).default;
+ webpush.setVapidDetails(process.env.VAPID_SUBJECT||"mailto:admin@verity.local",process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
+ const adminDb=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:rows,error}=await adminDb.from("PushSubscription").select("id,userId,subscription").in("userId",userIds);
+ if(error)throw error;
+ const results=await Promise.all((rows||[]).map(async row=>{
+  try{await webpush.sendNotification(row.subscription,JSON.stringify(payload));return {ok:true};}
+  catch(err){
+   if(err.statusCode===404||err.statusCode===410){const removed=await adminDb.from("PushSubscription").delete().eq("id",row.id);if(removed.error)throw removed.error;}
+   return {ok:false,error:err};
+  }
+ }));
+ const sent=results.filter(x=>x.ok).length,failed=results.length-sent;
+ return {attempted:results.length,sent,failed};
 }
 
 app.get("/api/engagement/settings",auth,run(async(q,s)=>{
@@ -2376,7 +2383,10 @@ async function start(){
         const {error}=await db.from("Notification").insert({id:crypto.randomUUID(),userId:job.userId,type:"ENGAGEMENT_REMINDER",category:"PLATFORM",title,body,url:"/",metadata:{milestoneHours:milestone},createdAt:new Date().toISOString()});
         if(error)throw error;
       }
-      if(push)await sendVerityPush([job.userId],{title:"VERITY · "+title,body,url:"/"});
+      if(push){
+        const result=await sendVerityPush([job.userId],{title:"VERITY · "+title,body,url:"/"});
+        if(!inApp&&result.sent===0)throw new Error(result.attempted===0?"No active browser-push subscription is registered.":"Browser-push delivery failed for every registered subscription.");
+      }
       return {status:"SENT"};
     };
     stopVerityEngagementWorker=startVerityEngagementWorker({client:workerClient,deliver:deliverEngagement});
@@ -2390,6 +2400,7 @@ async function start(){
     try{await stopStudentImportWorker?.();}catch(error){console.error("Student import worker shutdown failed:",error);}
     try{await stopBulkCertificateWorker?.();}catch(error){console.error("Bulk certificate worker shutdown failed:",error);}
     try{await stopCertificateScanWorker?.();}catch(error){console.error("Certificate scanner worker shutdown failed:",error);}
+    try{await stopVerityEngagementWorker?.();}catch(error){console.error("VERITY engagement worker shutdown failed:",error);}
     server.close(()=>process.exit(0));
   };
   process.once("SIGTERM",()=>shutdown("SIGTERM"));
