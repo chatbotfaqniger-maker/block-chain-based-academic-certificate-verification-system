@@ -669,3 +669,23 @@ button:hover:not(:disabled),.btn-outline:hover:not(:disabled){transform:translat
 .verity-ai-workspace-metrics>div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px;border-radius:8px;background:var(--surface,#fff)}
 .verity-ai-workspace-metrics strong{font-size:18px;font-variant-numeric:tabular-nums}
 .verity-ai-workspace-metrics small,.verity-ai-workspace>small{font-size:11px;color:var(--muted,#687586);text-transform:capitalize}
+
+
+/* Admin Copilot: compact, responsive and evidence-first read-only dashboard */
+.admin-copilot{display:grid;gap:18px}
+.admin-copilot .panel-head p{max-width:680px}
+.admin-copilot .panel-head>button{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.admin-copilot .health-grid{grid-template-columns:repeat(auto-fit,minmax(165px,1fr));margin-top:18px}
+.admin-copilot .health-item{min-width:0}
+.admin-copilot .health-item b{font-size:22px;margin:2px 0 7px}
+.admin-copilot .health-item small:last-child{font-size:10px;margin:0}
+.admin-copilot .registration-note{display:flex;align-items:flex-start;gap:8px;margin-top:14px}
+.admin-copilot .registration-note svg{flex:0 0 auto}
+.admin-copilot .rowitem{align-items:flex-start}
+.admin-copilot .rowitem>div{min-width:0}
+.admin-copilot .rowitem b{display:flex;align-items:center;gap:7px;line-height:1.5}
+.admin-copilot .rowitem b svg{flex:0 0 auto;color:#b7791f}
+.admin-copilot .rowitem small{line-height:1.55;overflow-wrap:anywhere}
+.admin-copilot .tag.warning{color:#8a5a12;background:#fff4d8;white-space:nowrap}
+.admin-copilot>.muted{display:flex;align-items:flex-start;gap:7px;line-height:1.55}
+@media(max-width:600px){.admin-copilot .panel-head{align-items:flex-start;flex-direction:column}.admin-copilot .rowitem{gap:8px;flex-direction:column}.admin-copilot .health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
