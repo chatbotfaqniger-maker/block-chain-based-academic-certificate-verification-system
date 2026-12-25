@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Check server syntax
-        run: node --check server/index.js && node --check server/admin-copilot.js && node --check server/ai-workspace-scope.js && node --check server/verity-campaign-worker.js && node --check server/verity-engagement-worker.js && node --check server/certificate-renderer.js && node --check server/staff-permissions.js && node --check server/student-import-worker.js && node --check server/bulk-certificate-worker.js && node --check server/bulk-certificate-service.js
+        run: node --check server/index.js && node --check server/admin-copilot.js && node --check server/ai-workspace-scope.js && node --check server/verity-campaign-worker.js && node --check server/verity-engagement-worker.js && node --check server/certificate-renderer.js && node --check server/staff-permissions.js && node --check server/student-import-worker.js && node --check server/bulk-certificate-worker.js && node --check server/bulk-certificate-service.js && node --check tests/admin-copilot-api.integration.test.js
       - name: Build frontend
         run: npm run build
       - name: Run automated tests
