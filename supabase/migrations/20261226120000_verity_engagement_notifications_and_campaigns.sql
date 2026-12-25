@@ -24,9 +24,14 @@ create policy "Users update own notification settings"
   on public."UserNotificationSettings" for update to authenticated
   using ("userId" = (select auth.uid())::text)
   with check ("userId" = (select auth.uid())::text);
-grant select, update ("engagementEnabled", "marketingEnabled", "timezone", "quietHoursStart", "quietHoursEnd", "updatedAt")
+drop policy if exists "Users create own notification settings" on public."UserNotificationSettings";
+create policy "Users create own notification settings"
+  on public."UserNotificationSettings" for insert to authenticated
+  with check ("userId" = (select auth.uid())::text);
+grant select, insert ("userId", "engagementEnabled", "marketingEnabled", "timezone", "quietHoursStart", "quietHoursEnd", "updatedAt"),
+  update ("engagementEnabled", "marketingEnabled", "timezone", "quietHoursStart", "quietHoursEnd", "updatedAt")
   on public."UserNotificationSettings" to authenticated;
-revoke insert, delete on public."UserNotificationSettings" from authenticated;
+revoke delete on public."UserNotificationSettings" from authenticated;
 
 create table if not exists public."UserEngagementState" (
   "userId" text primary key references public."User"("id") on delete cascade,
@@ -133,7 +138,7 @@ begin
      set "status" = 'SKIPPED',
          "lastError" = 'User became active before the inactivity milestone.'
    where "userId" = p_user_id
-     and "status" in ('PENDING', 'FAILED');
+     and "status" in ('PENDING', 'FAILED', 'PROCESSING');
 
   insert into public."EngagementNotificationJob"
     ("userId", "cycleStartedAt", "milestoneHours", "scheduledAt")
