@@ -2234,7 +2234,7 @@ app.get("/api/admin/campaigns",auth,roles("ADMIN"),run(async(q,s)=>{
 app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign delivery requires the server-only Supabase key."});
  const b=adminCampaignInput.parse(q.body);
- if(b.url&&!b.url.startsWith("/")&&!/^https:\/\/(www\.)?verity[^/]*\//i.test(b.url))return s.status(400).json({error:"Campaign links must be relative VERITY links or HTTPS VERITY destinations."});
+ if(b.url&&(!b.url.startsWith("/")||b.url.startsWith("//")||b.url.includes("\\\\")))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
  if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  const recipients=await getEligibleMarketingRecipients(db);
