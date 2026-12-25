@@ -131,8 +131,8 @@ revoke all on public."NotificationCampaignRecipient" from anon, authenticated;
 create or replace function public.record_verity_user_activity(p_user_id text)
 returns void
 language plpgsql
-security definer
-set search_path = public, pg_temp
+security invoker
+set search_path = ''
 as $$
 declare
   v_now timestamptz := now();
@@ -178,8 +178,8 @@ returns table (
   "fullName" text
 )
 language plpgsql
-security definer
-set search_path = public, pg_temp
+security invoker
+set search_path = ''
 as $$
 begin
   if coalesce(auth.role(), '') <> 'service_role' then
@@ -224,8 +224,8 @@ create or replace function public.finish_verity_engagement_job(
 )
 returns void
 language plpgsql
-security definer
-set search_path = public, pg_temp
+security invoker
+set search_path = ''
 as $$
 begin
   if coalesce(auth.role(), '') <> 'service_role' then
