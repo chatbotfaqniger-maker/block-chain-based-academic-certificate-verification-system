@@ -222,7 +222,7 @@ app.post("/api/ai/feedback",aiChatLimiter,run(async(req,res)=>{
    sourcePaths:z.array(z.string().max(200)).max(5).default([])
   }).refine(value=>value.rating==="HELPFUL"||Boolean(value.reason),{message:"Choose a reason for feedback that was not helpful."}).parse(req.body||{});
   let userId=null,experience="VISITOR";
-  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
+  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
   if(accessToken){
    const client=makeClient(accessToken);
    const {data,error}=await client.auth.getUser(accessToken);
