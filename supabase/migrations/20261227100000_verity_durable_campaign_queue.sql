@@ -123,6 +123,7 @@ begin
   update public."NotificationCampaign" c
      set "sentCount"=stats.sent_count,
          "failedCount"=stats.failed_count,
+         "skippedCount"=stats.skipped_count,
          "status"=case
            when stats.pending_count>0 then 'PROCESSING'
            when stats.failed_count>0 and stats.sent_count>0 then 'PARTIAL'
@@ -132,6 +133,7 @@ begin
     from (
       select count(*) filter(where "status"='SENT')::integer as sent_count,
              count(*) filter(where "status"='FAILED' and "attempts">=5)::integer as failed_count,
+             count(*) filter(where "status"='SKIPPED')::integer as skipped_count,
              count(*) filter(where "status" in ('PENDING','PROCESSING') or ("status"='FAILED' and "attempts"<5))::integer as pending_count
         from public."NotificationCampaignRecipient"
        where "campaignId"=v_campaign_id
