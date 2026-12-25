@@ -187,7 +187,54 @@ The product must present three clearly separated experiences. These are product 
 5. Include the active experience label in the interface so users know whether they are using Visitor Assistant, User Assistant or Admin Copilot.
 6. If role or scope is missing, conflicting or unverifiable, fail closed and provide general guidance or ask the user to contact support.
 
-## 8. Safety, legal and privacy boundaries
+## 8. Proactive monitoring, reporting and approval-to-act workflow
+
+VERITY AI must not be limited to answering questions after someone opens the chat. It should also act as a supervised operational observer: detect relevant new events and patterns, prepare concise reports for the appropriate users or administrators, and propose safe corrective actions for authorized human review.
+
+### Proactive reporting
+
+- Monitor only approved, purpose-limited application events, metrics and records through dedicated read-only server integrations. Do not give the model unrestricted database access.
+- Detect noteworthy events such as new institution applications, approval queue changes, repeated failed verification attempts, certificate lifecycle exceptions, unusual activity patterns, unresolved support trends, service degradation and knowledge articles becoming outdated.
+- Distinguish an observed event from a pattern, a risk signal and a confirmed issue. Include evidence references, timestamps, scope, confidence/limitations and why the event matters.
+- Send reports to the correct audience: personal/workspace notifications to the affected authorized user; institution-level reports to authorized institution administrators; platform-wide operational, security and approval reports to VERITY system administrators.
+- Provide an Admin Copilot briefing/dashboard with new findings, pending human decisions, completed actions and items needing follow-up. Avoid noisy alerts through severity thresholds, deduplication, grouping and user-configurable notification preferences.
+- Do not disclose one organization's or user's information to another organization or user. Admin reporting must follow administrator authorization and data-minimization rules.
+- AI-generated reports are advisory. Do not label a suspected anomaly as fraud, misconduct or a confirmed security incident without human investigation.
+
+### Proposal and human approval workflow
+
+For any proposed fix or consequential action, use a controlled workflow:
+
+1. **Detect:** an approved event or user request triggers analysis.
+2. **Explain:** AI creates a finding with source evidence, affected scope, confidence, impact and limitations.
+3. **Propose:** AI prepares a specific action proposal, including exact intended changes, reason, expected outcome, risks, reversibility and any prerequisites.
+4. **Authorize:** the proposal is routed to the person or role that already has authority over the affected resource. A user may approve actions only within their own existing permissions and organization scope. VERITY system-wide actions require an authorized system administrator. Actions requiring dual control or a second approver must retain that requirement.
+5. **Preview:** before approval, show the exact operation and affected records; never use vague approval wording such as “fix everything.”
+6. **Confirm:** capture explicit, authenticated approval tied to the exact proposal version and payload. If the proposal changes, approval becomes invalid and must be requested again.
+7. **Execute:** a deterministic, narrowly scoped server-side action handler re-checks authorization, current record state, preconditions and approval validity, then performs only the approved operation. The LLM must not execute SQL or directly mutate records.
+8. **Verify and report:** verify the resulting state, record success/failure and report the outcome to the requester and relevant authorized administrators.
+9. **Audit and recover:** preserve immutable audit evidence including proposer, approver, action, target, before/after references, timestamps and result. Provide rollback/compensation only where the operation is safely reversible and the normal product workflow supports it.
+
+### Action risk levels
+
+- **Level 0 — Observe:** read-only summaries, monitoring, explanations and reports; no approval needed beyond access authorization.
+- **Level 1 — Low-risk assistance:** draft a message, prepare a checklist or generate a proposed configuration without publishing or changing production state. User may accept or edit the draft.
+- **Level 2 — Scoped reversible changes:** only explicitly allowlisted actions that the current user is already authorized to perform; require a clear preview and explicit confirmation.
+- **Level 3 — High-impact or privileged actions:** institution approval/rejection, role or capability changes, certificate issuance/revocation, access suspension, security settings, bulk changes and other consequential operations. Require the existing formal workflow and authorized administrator approval; require a second approver where policy demands it. Some actions may remain human-only and unavailable to AI.
+
+The action registry must define each action's risk level, eligible approver, required permissions, validation, confirmation, audit fields and reversibility. No generic “AI admin” permission is to be created. Approval authorizes only the exact displayed operation, not future actions or a broad class of operations.
+
+### User and administrator control
+
+- Users can review, approve, reject or request changes to proposals that affect resources they are authorized to manage.
+- Institution and organization staff can approve only within their granted organization capabilities and approval limits.
+- VERITY system administrators can review platform-wide proposals within their existing administrator permissions.
+- Users and administrators can see who proposed an action, what evidence supports it, what will change and the final execution result.
+- Rejected or expired proposals do not execute. AI cannot repeatedly re-submit the same rejected action without new evidence or a materially revised proposal.
+- Provide notification preferences, quieting/deduplication controls and an accessible decision history.
+- Human approval never overrides database constraints, RLS, existing workflow rules, dual-control requirements or legal/compliance holds.
+
+## 9. Safety, legal and privacy boundaries
 
 “Legal information” means approved information about VERITY's terms, privacy notices, data handling, user responsibilities, platform limitations, credential verification and dispute procedures. The AI must not present itself as a lawyer or give jurisdiction-specific legal advice. Legal notices must be supplied and approved by VERITY's responsible human/legal reviewer before being published to the knowledge base.
 
