@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeQuestion, retrieveKnowledge, generateGroundedAnswer } from "../server/ai-assistant.js";
+import { normalizeQuestion, containsSensitiveCredential, retrieveKnowledge, generateGroundedAnswer } from "../server/ai-assistant.js";
 test("normalizes input and enforces the message limit", () => {
   assert.equal(normalizeQuestion("  How\n do I verify?  "), "How do I verify?");
   assert.equal(normalizeQuestion("x".repeat(2500)).length, 2000);
@@ -45,4 +45,11 @@ test("provider answer returns only citations that were retrieved", async () => {
   });
   assert.equal(result.status, "answered");
   assert.deepEqual(result.citations, [{ id: "S1", title: "Guide — Registration", source: "docs/USER_GUIDE.md" }]);
+});
+
+test("blocks common secret and token formats", () => {
+  assert.equal(containsSensitiveCredential("Authorization: Bearer abcdefghijklmnop"), true);
+  assert.equal(containsSensitiveCredential("SUPABASE_SERVICE_ROLE_KEY"), true);
+  assert.equal(containsSensitiveCredential("-----BEGIN PRIVATE KEY-----"), true);
+  assert.equal(containsSensitiveCredential("How do I verify a certificate?"), false);
 });
