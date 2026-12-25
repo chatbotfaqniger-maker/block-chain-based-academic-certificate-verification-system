@@ -655,3 +655,9 @@ button:hover:not(:disabled),.btn-outline:hover:not(:disabled){transform:translat
 @media(max-width:600px){.verity-ai{right:14px;bottom:14px}.verity-ai-panel{right:-2px;bottom:62px;width:calc(100vw - 24px);height:min(580px,calc(100dvh - 95px));border-radius:17px}.verity-ai-launch{min-height:46px;padding:0 15px}}
 
 .notification-marketing-consent{margin-top:14px;padding:12px;border:1px solid #dce9e7;border-radius:10px;background:#f7fbfa;color:#405563;font-size:12px}.notification-marketing-consent label{display:flex;gap:9px;align-items:flex-start;font-weight:650}.notification-marketing-consent input{margin-top:2px;accent-color:#267c76}.notification-marketing-consent small{display:block;margin:7px 0 0 24px;color:#7b8991;font-size:10px}
+
+.verity-ai-feedback{display:flex;align-items:center;gap:8px;margin-top:9px;color:#758791;font-size:10px}
+.verity-ai-feedback small{margin-right:3px}
+.verity-ai-feedback button{display:grid;place-items:center;width:27px;height:27px;border:1px solid #dce7e9;border-radius:8px;background:#fff;color:#58717c;cursor:pointer}
+.verity-ai-feedback button:hover{border-color:#0c8a85;color:#087c78;background:#f2fbfa}
+.verity-ai-feedback span{color:#087c78;font-weight:650}
