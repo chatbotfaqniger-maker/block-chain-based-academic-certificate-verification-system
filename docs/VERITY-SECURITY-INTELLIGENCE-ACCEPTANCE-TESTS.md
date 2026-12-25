@@ -184,3 +184,4 @@ The isolated HTTP integration suite also exercises the graduate-role institution
 - The authenticated live workspace response uses `Cache-Control: no-store`.
 
 This HTTP fixture verifies that application logic respects the institution rows returned by RLS. It does not replace the separate two-tenant PostgreSQL test, which applies the actual migrations and verifies database-level isolation.
+- A graduate account with no institution rows visible through Organization RLS receives only its personal graduate metrics; no institution-level certificate aggregates are issued.
