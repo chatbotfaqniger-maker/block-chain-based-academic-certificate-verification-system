@@ -161,3 +161,15 @@ A disposable PostgreSQL job now applies the repository's staff, organization, ce
 - Read-only staff cannot update credentials.
 
 The regression also removes the legacy verity_document_staff_read policy. That permissive policy could otherwise OR together with the newer document policy and bypass its stricter permission and clean-scan conditions. The test is CI-only and uses an isolated PostgreSQL service; it does not authorize production migration execution.
+
+## 11. Admin Copilot authenticated API integration contract
+
+A Node HTTP integration test imports the production Express application without starting background workers, then points its Supabase client at a disposable local HTTP fixture. The test exercises the real authentication middleware and both Admin Copilot routes:
+
+- Requests without a bearer session receive HTTP 401.
+- Authenticated GRADUATE accounts receive HTTP 403 and cannot trigger platform metric or alert queries.
+- An authenticated ADMIN can read the fixed seven-metric briefing and advisory stale-review alerts.
+- Both responses are marked read-only and use `Cache-Control: no-store`.
+- The Copilot request trace contains only the expected read methods; no POST, PUT, PATCH or DELETE is performed.
+
+This verifies API authentication, role gating, response shape and read-only route behavior. The local Supabase HTTP fixture is not a substitute for the PostgreSQL RLS contracts or a live Supabase end-to-end test. No production credentials or services are used.
