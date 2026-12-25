@@ -127,7 +127,67 @@ Do not fine-tune a model on raw conversations as the first implementation. It is
 
 The assistant should be available from the public landing page and signed-in workspaces, with role-aware suggested prompts. It should be keyboard accessible, responsive, and clearly labelled as AI.
 
-## 7. Safety, legal and privacy boundaries
+## 7. Three AI experience categories
+
+The product must present three clearly separated experiences. These are product access categories, not three unrelated chatbots: they may share the same provider and retrieval infrastructure, but must use separate authorization, knowledge scopes, tools and interface capabilities.
+
+### A. Unauthenticated visitor assistant
+
+**Audience:** people who have not signed in.
+
+**Purpose:** public onboarding and conversion.
+- Welcome visitors and explain what VERITY does and does not do.
+- Explain the Graduate, Institution and Organization journeys and help visitors choose the correct registration path.
+- Explain public verification concepts and how to verify a credential through publicly available workflows.
+- Answer questions only from published public documentation, public policies and public FAQs.
+- Guide visitors to sign in, register or contact the existing support channel when an issue requires an account.
+- Never disclose account, institution, graduate, certificate, administrative or internal operational data.
+- Never invoke authenticated tools or infer a person's account status.
+
+### B. Authenticated user assistant
+
+**Audience:** signed-in users. The server resolves the user's role, organization membership, capabilities and approval state from the verified session and trusted database records.
+
+**Purpose:** personalized product guidance for the user's authorized workspace.
+- Graduate guidance: profile and onboarding steps, institution activation, credential access, QR/reference sharing, consent and verification explanations.
+- Institution guidance: authorized student onboarding, roster and certificate issuance workflows, templates, issuance status and permitted institution operations.
+- Organization/employer guidance: organization onboarding and approval, verification workflows, staff/capability guidance and graduate-consent requirements.
+- Tailor answers to the user's actual organization scope, approved capabilities and product state; distinguish pending, approved, suspended and unavailable states.
+- Help users navigate the product and explain errors without exposing another user's records.
+- Do not assume every authenticated user is an administrator or has issuer/verifier permissions. Never accept role, organization ID, approval state or capability claims from the browser as authority.
+
+### C. Admin Copilot
+
+**Audience:** verified VERITY system administrators only. This is a distinct administrative workspace, not a public feature or a mode that a user can activate by asking the model.
+
+**Purpose:** help authorized administrators understand and oversee VERITY operations.
+- Summarize operational health and approved dashboard metrics, with time range, source and freshness clearly stated.
+- Help investigate support and issue-resolution patterns using only records the administrator is authorized to access.
+- Explain institution/organization approval queues, capability reviews, user/account states and certificate lifecycle or integrity exceptions.
+- Surface anomalies, duplicate patterns, unusual verification activity and potential abuse signals for human investigation; label these as signals, not findings or accusations.
+- Search and summarize approved audit events with actor, action, timestamp and target references, while masking secrets and unnecessary personal data.
+- Draft administrative communications, review checklists, incident summaries and policy-consistent responses.
+- Help administrators navigate existing admin tools and explain the consequences and prerequisites of an operation.
+- Provide knowledge-base administration assistance: identify outdated or missing articles, summarize feedback, prepare proposed revisions and show evaluation results. Publishing, archiving or re-indexing knowledge requires the existing authorized review workflow.
+- Recommend next steps, but clearly separate observed facts, model inference and suggested action.
+
+**Admin Copilot action boundary:**
+- Default to read-only, explain-and-recommend behavior.
+- The model itself must never execute SQL, access the database with unrestricted credentials, bypass RLS, change roles, approve/reject organizations, issue/revoke certificates, alter account status, or modify audit records.
+- If approved administrative actions are later exposed, they must be implemented as narrowly scoped server APIs/tools with independent server-side authorization, least-privilege checks, input validation, immutable audit logging, and a clear preview plus explicit human confirmation for each consequential action.
+- Destructive, irreversible, security-sensitive or high-impact operations must require the normal VERITY workflow and may require a second authorized approver. A chat message such as “do it” is not sufficient authorization.
+- Never let the copilot hide, rewrite or delete audit evidence. Do not make autonomous decisions about people, institutions, credentials or disputes.
+
+### Shared routing and enforcement
+
+1. Resolve visitor versus authenticated state on the server.
+2. For authenticated sessions, resolve the canonical role and organization/capability scope from trusted records.
+3. Route to the corresponding experience and restrict retrieval, context and any tools to that audience.
+4. Enforce the same authorization again at every data/API boundary; UI visibility and model instructions are not security controls.
+5. Include the active experience label in the interface so users know whether they are using Visitor Assistant, User Assistant or Admin Copilot.
+6. If role or scope is missing, conflicting or unverifiable, fail closed and provide general guidance or ask the user to contact support.
+
+## 8. Safety, legal and privacy boundaries
 
 “Legal information” means approved information about VERITY's terms, privacy notices, data handling, user responsibilities, platform limitations, credential verification and dispute procedures. The AI must not present itself as a lawyer or give jurisdiction-specific legal advice. Legal notices must be supplied and approved by VERITY's responsible human/legal reviewer before being published to the knowledge base.
 
