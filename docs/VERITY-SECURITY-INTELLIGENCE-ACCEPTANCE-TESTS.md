@@ -85,7 +85,7 @@ Test SELECT, INSERT, UPDATE and DELETE separately. For UPDATE, verify both row v
 - Model output must not be treated as evidence. Metrics and findings must be assembled from authorized server queries; cite the source record/query window and collection timestamp.
 - No AI route may grant permissions, approve organizations, issue/revoke credentials, change security settings or edit audit evidence.
 
-**Current implementation note from static review:** `POST /api/ai/chat` verifies a supplied session and has a fixed-query aggregate branch for graduates, employer owners and administrators. The reviewed branch does not yet demonstrate a dedicated Admin Copilot endpoint or a staff-specific analytics scope. These are open implementation/test gaps, not passed capabilities.
+**Current implementation note from static review:** `POST /api/ai/chat` verifies the supplied session and uses fixed read-only queries. Graduate-role institution staff now receive additional certificate aggregates only for approved institution rows returned by their authenticated `Organization` query; that query is constrained by the existing `verity_org_select` RLS policy, and the subsequent `Certificate` counts remain subject to certificate RLS. This does not grant owner capabilities or document-download access. The new unit tests cover scope normalization only; runtime/API tests with separate staff identities and two tenants are still required. A dedicated Admin Copilot endpoint and its platform-wide read-only evidence queries remain unimplemented. These are open implementation/test gaps, not passed capabilities.
 
 ## 6. Evidence-backed proactive alerts
 
