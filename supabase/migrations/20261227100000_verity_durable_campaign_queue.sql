@@ -44,7 +44,8 @@ returns table (
   "title" text,
   "body" text,
   "url" text,
-  "createdBy" text
+  "createdBy" text,
+  "claimToken" uuid
 )
 language plpgsql
 security definer
@@ -81,7 +82,7 @@ begin
     returning r."id",r."campaignId",r."userId",r."channel",r."attempts",r."claimToken"
   )
   select x."id",x."campaignId",x."userId",x."channel",x."attempts",
-         c."title",c."body",c."url",c."createdBy"
+         c."title",c."body",c."url",c."createdBy",x."claimToken"
     from claimed x
     join public."NotificationCampaign" c on c."id"=x."campaignId";
 end;
