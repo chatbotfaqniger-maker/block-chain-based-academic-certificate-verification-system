@@ -3,6 +3,38 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+const BRIEFING_METRICS = [
+  ["organizations_total", "Organizations", "Organization", null],
+  ["institutions_pending", "Institutions awaiting review", "Organization", { type: "INSTITUTION", status: "PENDING" }],
+  ["institutions_approved", "Approved institutions", "Organization", { type: "INSTITUTION", status: "APPROVED" }],
+  ["credentials_total", "Credentials", "Certificate", null],
+  ["credentials_active", "Active credentials", "Certificate", { status: "ACTIVE" }],
+  ["credentials_revoked", "Revoked credentials", "Certificate", { status: "REVOKED" }],
+  ["verifications_7d", "Verifications in the last 7 days", "Verification", "LAST_7_DAYS"]
+];
+
+/** Validate and label fixed Admin Copilot metrics; never accept model-defined queries. */
+export function buildAdminCopilotBriefing({ counts = {}, collectedAt = new Date() } = {}) {
+  const observed = validDate(collectedAt);
+  if (!observed) throw new TypeError("collectedAt must be a valid date");
+  const from = new Date(observed.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const metrics = BRIEFING_METRICS.map(([key, label, sourceTable, filters]) => {
+    const value = counts[key];
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new TypeError("Missing or invalid Admin Copilot metric: " + key);
+    }
+    return { key, label, value, sourceTable, filters: filters === "LAST_7_DAYS" ? { createdAtGte: from } : (filters || {}) };
+  });
+  return {
+    status: "ok",
+    scope: "platform",
+    readOnly: true,
+    collectedAt: observed.toISOString(),
+    window: { from, to: observed.toISOString() },
+    metrics
+  };
+}
+
 /**
  * Build advisory-only findings from rows already fetched by a fixed,
  * administrator-authorized query. No model output is treated as evidence.
