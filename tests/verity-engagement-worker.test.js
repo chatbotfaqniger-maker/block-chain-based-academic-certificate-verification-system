@@ -35,9 +35,14 @@ test("engagement worker claims and completes due jobs", async () => {
 
 test("engagement worker records delivery failures for retry", async () => {
   let finished;
+  let claimed = false;
   const client = {
     async rpc(name, args) {
-      if (name === "claim_verity_engagement_jobs") return { data: [{ id: "job-2", userId: "user-2", milestoneHours: 24, attempts: 2, claimToken: "lease-2" }], error: null };
+      if (name === "claim_verity_engagement_jobs") {
+        if (claimed) return { data: [], error: null };
+        claimed = true;
+        return { data: [{ id: "job-2", userId: "user-2", milestoneHours: 24, attempts: 2, claimToken: "lease-2" }], error: null };
+      }
       if (name === "finish_verity_engagement_job") { finished = args; return { data: null, error: null }; }
       throw new Error("Unexpected RPC " + name);
     }
@@ -57,9 +62,14 @@ test("engagement worker records delivery failures for retry", async () => {
 
 test("engagement worker records an ineligible reminder as skipped", async () => {
   let finished;
+  let claimed = false;
   const client = {
     async rpc(name, args) {
-      if (name === "claim_verity_engagement_jobs") return { data: [{ id: "job-3", userId: "user-3", milestoneHours: 12, attempts: 1, claimToken: "lease-3" }], error: null };
+      if (name === "claim_verity_engagement_jobs") {
+        if (claimed) return { data: [], error: null };
+        claimed = true;
+        return { data: [{ id: "job-3", userId: "user-3", milestoneHours: 12, attempts: 1, claimToken: "lease-3" }], error: null };
+      }
       if (name === "finish_verity_engagement_job") { finished = args; return { data: null, error: null }; }
       throw new Error("Unexpected RPC " + name);
     }
