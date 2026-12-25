@@ -85,9 +85,18 @@ create table if not exists public."NotificationCampaign" (
 );
 alter table public."NotificationCampaign"
   add column if not exists "channels" text[] not null default array['IN_APP']::text[];
-alter table public."NotificationCampaign"
-  add constraint "NotificationCampaign_channels_check"
-  check ("channels" <@ array['IN_APP','EMAIL']::text[] and cardinality("channels") between 1 and 2);
+do $
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'NotificationCampaign_channels_check'
+       and conrelid = 'public."NotificationCampaign"'::regclass
+  ) then
+    alter table public."NotificationCampaign"
+      add constraint "NotificationCampaign_channels_check"
+      check ("channels" <@ array['IN_APP','EMAIL']::text[] and cardinality("channels") between 1 and 2);
+  end if;
+end $;
 create index if not exists "NotificationCampaign_schedule_idx"
   on public."NotificationCampaign" ("scheduledAt")
   where "status" = 'SCHEDULED';
