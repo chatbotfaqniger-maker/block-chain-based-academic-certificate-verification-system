@@ -2244,7 +2244,7 @@ app.get("/api/admin/campaigns/preview",auth,roles("ADMIN"),run(async(q,s)=>{
 app.get("/api/admin/campaigns",auth,roles("ADMIN"),run(async(q,s)=>{
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign history is unavailable."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
- const {data,error}=await db.from("NotificationCampaign").select("id,title,body,url,channels,audience,scheduledAt,status,recipientCount,sentCount,failedCount,createdAt,updatedAt").order("createdAt",{ascending:false}).limit(50);
+ const {data,error}=await db.from("NotificationCampaign").select("id,title,body,url,channels,audience,scheduledAt,status,recipientCount,sentCount,failedCount,skippedCount,createdAt,updatedAt").order("createdAt",{ascending:false}).limit(50);
  if(error)throw error;s.json({campaigns:data||[]});
 }));
 app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
@@ -2286,7 +2286,7 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
   }
  }
  await audit(q.supabase,q.user.id,"ADMIN_MARKETING_CAMPAIGN_QUEUED","NotificationCampaign",id,{channels:b.channels,recipientCount:selected.length});
- s.status(202).json({campaign:{id,title:b.title,status:"PROCESSING",recipientCount:selected.length,sentCount:0,failedCount:0},queued:true});
+ s.status(202).json({campaign:{id,title:b.title,status:"PROCESSING",recipientCount:selected.length,sentCount:0,failedCount:0,skippedCount:0},queued:true});
 }));
 app.get("/api/issues/:id/messages",auth,run(async(q,s)=>{
  const {data:messages,error}=await q.supabase.from("IssueMessage").select("id,issueId,authorId,authorName,authorRole,body,attachments,createdAt").eq("issueId",q.params.id).order("createdAt",{ascending:true}).limit(300);
