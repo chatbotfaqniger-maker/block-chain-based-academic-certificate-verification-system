@@ -173,3 +173,14 @@ A Node HTTP integration test imports the production Express application without 
 - The Copilot request trace contains only the expected read methods; no POST, PUT, PATCH or DELETE is performed.
 
 This verifies API authentication, role gating, response shape and read-only route behavior. The local Supabase HTTP fixture is not a substitute for the PostgreSQL RLS contracts or a live Supabase end-to-end test. No production credentials or services are used.
+
+## 12. Tenant-scoped workspace analytics HTTP integration contract
+
+The isolated HTTP integration suite also exercises the graduate-role institution-staff analytics path:
+
+- The authenticated approved-institution query returns only Tenant A, representing the rows exposed by Organization RLS.
+- The API aggregates certificates only for Tenant A and does not query OrganizationStaff directly.
+- No aggregate query is issued for Tenant B, which is absent from the RLS-visible organization result.
+- The authenticated live workspace response uses `Cache-Control: no-store`.
+
+This HTTP fixture verifies that application logic respects the institution rows returned by RLS. It does not replace the separate two-tenant PostgreSQL test, which applies the actual migrations and verifies database-level isolation.
