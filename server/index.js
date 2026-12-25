@@ -2112,19 +2112,23 @@ app.get("/api/engagement/settings",auth,run(async(q,s)=>{
  s.json({settings:data||{engagementEnabled:true,marketingEnabled:false,timezone:"UTC",quietHoursStart:null,quietHoursEnd:null}});
 }));
 app.put("/api/engagement/settings",auth,run(async(q,s)=>{
- const b=z.object({
-  engagementEnabled:z.boolean().default(true),
-  marketingEnabled:z.boolean().default(false),
-  timezone:z.string().trim().min(1).max(80).default("UTC"),
+ const patch=z.object({
+  engagementEnabled:z.boolean().optional(),
+  marketingEnabled:z.boolean().optional(),
+  timezone:z.string().trim().min(1).max(80).optional(),
   quietHoursStart:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional(),
   quietHoursEnd:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional()
- }).refine(v=>Boolean(v.quietHoursStart)===Boolean(v.quietHoursEnd),{message:"Set both quiet-hour times or leave both blank."}).parse(q.body);
- try{new Intl.DateTimeFormat("en",{timeZone:b.timezone}).format(new Date());}catch{return s.status(400).json({error:"Enter a valid IANA timezone, such as Africa/Lagos."});}
+ }).refine(v=>Object.keys(v).length>0,{message:"At least one setting must be supplied."}).parse(q.body);
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
- const row={userId:q.user.id,...b,updatedAt:new Date().toISOString()};
+ const {data:current,error:readError}=await q.supabase.from("UserNotificationSettings").select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",q.user.id).maybeSingle();
+ if(readError)throw readError;
+ const merged={engagementEnabled:current?.engagementEnabled??true,marketingEnabled:current?.marketingEnabled??false,timezone:current?.timezone||"UTC",quietHoursStart:current?.quietHoursStart??null,quietHoursEnd:current?.quietHoursEnd??null,...patch};
+ try{new Intl.DateTimeFormat("en",{timeZone:merged.timezone}).format(new Date());}catch{return s.status(400).json({error:"Enter a valid IANA timezone, such as Africa/Lagos."});}
+ if(Boolean(merged.quietHoursStart)!==Boolean(merged.quietHoursEnd))return s.status(400).json({error:"Set both quiet-hour times or leave both blank."});
+ const row={userId:q.user.id,...merged,updatedAt:new Date().toISOString()};
  const {data,error}=await q.supabase.from("UserNotificationSettings").upsert(row,{onConflict:"userId"}).select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").single();
  if(error)throw error;
- await audit(q.supabase,q.user.id,"ENGAGEMENT_SETTINGS_UPDATED","UserNotificationSettings",q.user.id,{engagementEnabled:b.engagementEnabled,marketingEnabled:b.marketingEnabled,timezone:b.timezone});
+ await audit(q.supabase,q.user.id,"ENGAGEMENT_SETTINGS_UPDATED","UserNotificationSettings",q.user.id,{changed:Object.keys(patch)});
  s.json({settings:data});
 }));
 app.post("/api/engagement/activity",auth,run(async(q,s)=>{
