@@ -2452,12 +2452,12 @@ async function start(){
       if(recipient.channel==="EMAIL"){
         if(pref?.emailEnabled!==true||!user.email)return {status:"SKIPPED",reason:"Email preference or address is unavailable."};
         if(!transporter)throw new Error("Campaign SMTP transport is not configured.");
-        const textBody=recipient.body+(recipient.url?"\\n\\nOpen VERITY: "+recipient.url:"");
+        const textBody=recipient.body+(recipient.url?"\n\nOpen VERITY: "+recipient.url:"");
         await transporter.sendMail({
           from:process.env.SMTP_FROM,to:user.email,subject:recipient.title,
           messageId:"<verity-campaign-"+recipient.id+"@"+String(process.env.SMTP_FROM).split("@").pop()+">",
           text:textBody,
-          html:"<div style=\\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65\\"><div style=\\"background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700\\">VERITY</div><div style=\\"padding:26px\\"><h2>"+escapeCampaignHtml(recipient.title)+"</h2><p>"+escapeCampaignHtml(recipient.body).replace(/\\n/g,"<br>")+"</p>"+(recipient.url?"<p><a href=\\""+escapeCampaignHtml(recipient.url)+"\\">Open VERITY</a></p>":"")+"<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>"
+          html:'<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65"><div style="background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700">VERITY</div><div style="padding:26px"><h2>'+escapeCampaignHtml(recipient.title)+'</h2><p>'+escapeCampaignHtml(recipient.body).replace(/\n/g,"<br>")+'</p>'+(recipient.url?'<p><a href="'+escapeCampaignHtml(recipient.url)+'">Open VERITY</a></p>':"")+'<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>'
         });
         return {status:"SENT"};
       }
