@@ -173,6 +173,7 @@ async function auth(req,res,next) {
   } catch(e) { res.status(401).json({error:e.message||"Authentication failed."}); }
 }
 const aiChatLimiter=rateLimit({windowMs:900000,limit:12,standardHeaders:true,legacyHeaders:false});
+const adminCopilotLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:true,legacyHeaders:false});
 app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   try {
   if(!VERITY_AI_ENABLED)return res.status(503).json({status:"disabled",error:"VERITY AI is not enabled yet."});
@@ -328,7 +329,7 @@ const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next()
 
 // Dedicated, read-only Admin Copilot endpoints. All data comes from fixed
 // queries under the verified ADMIN session; no model-generated SQL or writes.
-app.get("/api/admin/copilot/briefing",auth,roles("ADMIN"),run(async(req,res)=>{
+app.get("/api/admin/copilot/briefing",adminCopilotLimiter,auth,roles("ADMIN"),run(async(req,res)=>{
   const db=req.supabase;
   const collectedAt=new Date();
   const since=new Date(collectedAt.getTime()-7*24*60*60*1000).toISOString();
@@ -368,7 +369,7 @@ app.get("/api/admin/copilot/briefing",auth,roles("ADMIN"),run(async(req,res)=>{
   res.json(briefing);
 }));
 
-app.get("/api/admin/copilot/alerts",auth,roles("ADMIN"),run(async(req,res)=>{
+app.get("/api/admin/copilot/alerts",adminCopilotLimiter,auth,roles("ADMIN"),run(async(req,res)=>{
   const db=req.supabase;
   const observedAt=new Date();
   const staleBefore=new Date(observedAt.getTime()-7*24*60*60*1000).toISOString();
