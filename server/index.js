@@ -1174,6 +1174,81 @@ app.get("/api/dashboard",auth,run(async(q,s)=>{
   s.json({stats:{total:total.count||0,active:active.count||0,revoked:revoked.count||0,verifications:verifications.count||0},recent:recent.data||[],recentChecks:recentChecks.data||[],organization:ownedOrg?{...ownedOrg,capabilities:ownedCapabilities}:null,blockchain:chainStatus(),generatedAt:new Date().toISOString()});
 }));
 
+
+// Read-only AI workspace intelligence. All scopes come from the verified server session;
+// the response contains aggregates only, never certificate/student rows or user-supplied IDs.
+app.get("/api/ai/workspace-summary",auth,aiChatLimiter,run(async(q,s)=>{
+  const generatedAt=new Date().toISOString();
+  const countCertificates=async(filters=[])=>{
+    let query=q.supabase.from("Certificate").select("id",{count:"exact",head:true});
+    for(const [field,value] of filters) query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const countRows=async(table,filters=[])=>{
+    let query=q.supabase.from(table).select("id",{count:"exact",head:true});
+    for(const [field,value] of filters) query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const countStatus=async(filters,status)=>{
+    return countCertificates([...filters,["status",status]]);
+  };
+  let summary;
+  if(q.user.role==="ADMIN"){
+    const [total,active,revoked,verifications,organizations]=await Promise.all([
+      countCertificates(),countStatus([],"ACTIVE"),countStatus([],"REVOKED"),
+      countRows("Verification"),countRows("Organization")
+    ]);
+    summary={experience:"ADMIN",scope:"PLATFORM",metrics:{certificates:{total,active,revoked},verifications,organizations}};
+  }else if(q.user.role==="GRADUATE"){
+    const [total,active,revoked,grants,approvedGrants]=await Promise.all([
+      countCertificates([["graduateId",q.user.id]]),
+      countStatus([["graduateId",q.user.id]],"ACTIVE"),
+      countStatus([["graduateId",q.user.id]],"REVOKED"),
+      countRows("CertificateAccessGrant",[["graduateId",q.user.id]]),
+      countRows("CertificateAccessGrant",[["graduateId",q.user.id],["status","APPROVED"]])
+    ]);
+    const staff=await activeStaffFor(q.supabase,q.user.id);
+    const readable=staff.filter(item=>hasStaffPermission(item,"certificates:read"));
+    const roster=staff.filter(item=>hasStaffPermission(item,"roster:manage"));
+    const staffMetrics=[];
+    for(const item of readable){
+      const orgCertificates=await countCertificates([["organizationId",item.organizationId]]);
+      staffMetrics.push({organizationId:item.organizationId,certificates:orgCertificates});
+    }
+    for(const item of roster){
+      const memberships=await countRows("Membership",[["organizationId",item.organizationId]]);
+      staffMetrics.push({organizationId:item.organizationId,memberships});
+    }
+    summary={experience:"GRADUATE",scope:"PERSONAL",metrics:{credentials:{total,active,revoked},accessRequests:{total:grants,approved:approvedGrants}},assignedWork:staffMetrics};
+  }else if(q.user.role==="EMPLOYER"){
+    const {data:org,error}=await q.supabase.from("Organization").select("id,name,type,status").eq("ownerId",q.user.id).maybeSingle();
+    if(error)throw error;
+    if(!org){
+      summary={experience:"ORGANIZATION",scope:"OWN_ORGANIZATION",organizationStatus:"NOT_REGISTERED",metrics:{}};
+    }else{
+      const filters=[["organizationId",org.id]];
+      const [issued,active,revoked,verifications,requests,approvedRequests,members]=await Promise.all([
+        org.type==="INSTITUTION"?countCertificates(filters):Promise.resolve(0),
+        org.type==="INSTITUTION"?countStatus(filters,"ACTIVE"):Promise.resolve(0),
+        org.type==="INSTITUTION"?countStatus(filters,"REVOKED"):Promise.resolve(0),
+        countRows("Verification",filters),
+        countRows("CertificateAccessGrant",filters),
+        countRows("CertificateAccessGrant",[...filters,["status","APPROVED"]]),
+        org.type==="INSTITUTION"?countRows("Membership",filters):Promise.resolve(0)
+      ]);
+      summary={experience:"ORGANIZATION",scope:"OWN_ORGANIZATION",organization:{type:org.type,status:org.status},metrics:{...(org.type==="INSTITUTION"?{credentials:{total:issued,active,revoked},memberships:members}:{}),verifications,accessRequests:{total:requests,approved:approvedRequests}}};
+    }
+  }else{
+    return s.status(403).json({error:"This account does not have an AI workspace analytics scope."});
+  }
+  s.setHeader("Cache-Control","no-store");
+  s.json({status:"ok",summary,generatedAt});
+}));
+
 app.get("/api/certificates",auth,run(async(q,s)=>{
   const staff=q.user.role==="GRADUATE"?await activeStaffFor(q.supabase,q.user.id):[];
   const readableStaffOrgs=staff.filter(x=>hasStaffPermission(x,"certificates:read"));
