@@ -179,7 +179,7 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   if(!message)return res.status(400).json({error:"Enter a question to continue."});
   if(containsSensitiveCredential(message))return res.status(400).json({status:"sensitive_input_blocked",error:"For your protection, do not share passwords, API keys, access tokens, private keys or confidential records in VERITY AI. Remove that information and ask a general platform question instead."});
   let role="VISITOR", workspaceClient=null, workspaceUser=null;
-  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
+  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
   if(accessToken){
     workspaceClient=makeClient(accessToken);
     const {data,error}=await workspaceClient.auth.getUser(accessToken);
@@ -188,8 +188,8 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
     role=workspaceUser.role;
   }
   // Workspace questions use fixed queries scoped to the verified session.
-  if(workspaceClient && /\\b(how many|count|total|number of|show me|summari[sz]e|overview|status of)\\b/i.test(message)
-    && /\\b(certificates?|credentials?|verifications?|access requests?|memberships?)\\b/i.test(message)){
+  if(workspaceClient && /\b(how many|count|total|number of|show me|summari[sz]e|overview|status of)\b/i.test(message)
+    && /\b(certificates?|credentials?|verifications?|access requests?|memberships?)\b/i.test(message)){
     const count=async(table,filters=[])=>{
       let query=workspaceClient.from(table).select("id",{count:"exact",head:true});
       for(const [field,value] of filters)query=query.eq(field,value);
@@ -231,7 +231,7 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
       scope="the VERITY platform";
     }
     if(facts.length){
-      const answer="Here is the current read-only overview for "+scope+":\\n"+facts.map(([label,value])=>"• "+label+": "+value.toLocaleString()).join("\\n")+"\\n\\nThese figures were retrieved from VERITY at "+new Date().toISOString()+".";
+      const answer="Here is the current read-only overview for "+scope+":\n"+facts.map(([label,value])=>"• "+label+": "+value.toLocaleString()).join("\n")+"\n\nThese figures were retrieved from VERITY at "+new Date().toISOString()+".";
       return res.json({status:"answered",answer,citations:[{id:"LIVE1",title:"Live workspace data",source:"VERITY authenticated database"}]});
     }
   }
