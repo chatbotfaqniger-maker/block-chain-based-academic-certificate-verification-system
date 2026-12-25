@@ -20,7 +20,7 @@ import { startBulkCertificateWorker } from "./bulk-certificate-worker.js";
 import { createClamDScanner, startCertificateScanWorker } from "./certificate-scan-worker.js";
 import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
-import { loadApprovedKnowledge, normalizeQuestion, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
+import { loadApprovedKnowledge, normalizeQuestion, containsSensitiveCredential, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -172,6 +172,7 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   const body=z.object({message:z.string().trim().min(2).max(2000)}).parse(req.body||{});
   const message=normalizeQuestion(body.message);
   if(!message)return res.status(400).json({error:"Enter a question to continue."});
+  if(containsSensitiveCredential(message))return res.status(400).json({status:"sensitive_input_blocked",error:"For your protection, do not share passwords, API keys, access tokens, private keys or confidential records in VERITY AI. Remove that information and ask a general platform question instead."});
   let role="VISITOR";
   const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
   if(accessToken){
