@@ -661,3 +661,11 @@ button:hover:not(:disabled),.btn-outline:hover:not(:disabled){transform:translat
 .verity-ai-feedback button{display:grid;place-items:center;width:27px;height:27px;border:1px solid #dce7e9;border-radius:8px;background:#fff;color:#58717c;cursor:pointer}
 .verity-ai-feedback button:hover{border-color:#0c8a85;color:#087c78;background:#f2fbfa}
 .verity-ai-feedback span{color:#087c78;font-weight:650}
+
+.verity-ai-workspace{padding:12px 14px;margin:10px 0 14px;border:1px solid var(--border,#dbe2ea);border-radius:12px;background:var(--surface-soft,#f7f9fc)}
+.verity-ai-workspace-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px;font-size:13px}
+.verity-ai-workspace-heading button{border:0;background:transparent;color:var(--accent,#087f8c);font:inherit;cursor:pointer}
+.verity-ai-workspace-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.verity-ai-workspace-metrics>div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px;border-radius:8px;background:var(--surface,#fff)}
+.verity-ai-workspace-metrics strong{font-size:18px;font-variant-numeric:tabular-nums}
+.verity-ai-workspace-metrics small,.verity-ai-workspace>small{font-size:11px;color:var(--muted,#687586);text-transform:capitalize}
