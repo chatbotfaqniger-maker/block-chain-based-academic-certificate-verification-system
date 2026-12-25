@@ -146,6 +146,7 @@ INSERT INTO storage.objects(bucket_id,name) VALUES
 \ir ../../supabase/migrations/20261117121000_harden_staff_assignments.sql
 \ir ../../supabase/migrations/20261122134554_optimize_organization_staff_and_document_rls.sql
 \ir ../../supabase/migrations/20261215121800_require_clean_certificate_documents_for_all_non_admin_reads_v2.sql
+\ir ../../supabase/migrations/20261226100000_remove_legacy_staff_document_read_policy.sql
 
 -- A read-only staff member can inspect only its own institution and credentials.
 BEGIN;
