@@ -369,15 +369,12 @@ app.get("/api/admin/copilot/alerts",auth,roles("ADMIN"),run(async(req,res)=>{
   const db=req.supabase;
   const observedAt=new Date();
   const staleBefore=new Date(observedAt.getTime()-7*24*60*60*1000).toISOString();
-  const [pendingResult,failedResult]=await Promise.all([
-    db.from("Organization").select("id,createdAt").eq("type","INSTITUTION").eq("status","PENDING").lt("createdAt",staleBefore).order("createdAt",{ascending:true}).limit(50),
-    db.from("NotificationCampaignRecipient").select("id,campaignId,channel,attempts,createdAt").eq("status","FAILED").gte("attempts",5).order("createdAt",{ascending:true}).limit(50)
-  ]);
+  const pendingResult=await db.from("Organization").select("id,createdAt")
+    .eq("type","INSTITUTION").eq("status","PENDING")
+    .lt("createdAt",staleBefore).order("createdAt",{ascending:true}).limit(50);
   if(pendingResult.error)throw pendingResult.error;
-  if(failedResult.error)throw failedResult.error;
   const alerts=buildAdminCopilotAlerts({
     pendingOrganizations:pendingResult.data||[],
-    exhaustedRecipients:failedResult.data||[],
     observedAt
   });
   res.setHeader("Cache-Control","no-store");
