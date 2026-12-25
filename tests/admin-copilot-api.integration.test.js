@@ -64,6 +64,7 @@ const supabaseMock = createServer(async (req, res) => {
       res.writeHead(200);
       if (url.searchParams.get("status") === "eq.APPROVED") {
         // Simulate the RLS-filtered organization rows visible to this staff user.
+        if (req.headers.authorization === "Bearer graduate-no-staff-token") return res.end("[]");
         return res.end(JSON.stringify([{ id: "tenant-a", status: "APPROVED", type: "INSTITUTION" }]));
       }
       return res.end(JSON.stringify([{
@@ -180,4 +181,30 @@ test("graduate institution-staff analytics uses only RLS-visible institution IDs
     call.pathname === "/rest/v1/Certificate" && call.search.includes("organizationId=eq.tenant-a")));
   assert.ok(!analyticsCalls.some(call => call.search.includes("organizationId=eq.tenant-b")),
     "the analytics query must not issue aggregates for an institution absent from the RLS-visible list");
+});
+
+
+test("graduate analytics fails closed to personal figures when RLS exposes no institution assignments", async () => {
+  const before = calls.length;
+  const response = await fetch(`${apiBase}/api/ai/chat`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer graduate-no-staff-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ message: "How many certificates do I have?" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const result = await response.json();
+  assert.equal(result.status, "answered");
+  assert.match(result.answer, /your graduate account:/);
+  assert.doesNotMatch(result.answer, /assigned institutions/);
+
+  const analyticsCalls = calls.slice(before);
+  assert.ok(analyticsCalls.some(call => call.method === "GET" &&
+    call.pathname === "/rest/v1/Organization" && call.search.includes("status=eq.APPROVED")));
+  assert.ok(!analyticsCalls.some(call => call.method === "HEAD" &&
+    call.pathname === "/rest/v1/Certificate" && call.search.includes("organizationId=")),
+    "no institution certificate aggregates may run when RLS returns no visible institution rows");
 });
