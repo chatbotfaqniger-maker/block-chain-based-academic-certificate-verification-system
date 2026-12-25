@@ -47,11 +47,11 @@ export function createClamDScanner({
       }
       const version = await exchangeClamd({
         host, port: Number(port), timeoutMs,
-        payload: Buffer.from("zVERSION\\0", "ascii")
+        payload: Buffer.from("zVERSION\0", "ascii")
       });
       if (!/^ClamAV\s+\d/i.test(version)) throw new Error("ClamAV returned an invalid VERSION response");
 
-      const frames = [Buffer.from("zINSTREAM\\0", "ascii")];
+      const frames = [Buffer.from("zINSTREAM\0", "ascii")];
       for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
         const part = bytes.subarray(offset, Math.min(offset + 64 * 1024, bytes.length));
         const length = Buffer.alloc(4);
