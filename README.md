@@ -359,3 +359,11 @@ This extends the existing Notification Centre and browser-push subscription syst
 - AI copy generation is optional to the delivery worker and must use the approved server-side AI provider, budget controls and feature flag. AI must not receive unrestricted database access.
 - Add tests for role scoping, consent/opt-out, quiet hours, duplicate prevention, worker retries, invalid push subscriptions, Admin-only broadcast authorization and campaign audit history.
 - These requirements are locked product direction, not a claim that the 12/24-hour scheduler, campaign composer, queue or AI copy generation is implemented. No production migration, environment change, live campaign, or deployment is authorized by this document.
+
+
+### Implementation progress — 26 December 2026
+- Added an additive Supabase migration for user notification controls, inactivity state, durable 12/24-hour engagement jobs, and auditable notification campaign/recipient records.
+- Added service-role-only RPCs to reset an inactivity episode, enqueue its 12-hour and 24-hour milestones, atomically claim due jobs across worker instances, and finish/retry jobs with bounded backoff.
+- Added a reusable engagement worker module and unit tests for successful delivery and retry recording.
+- **Not yet wired or enabled:** authenticated activity tracking, approved AI copy generation, quiet-hours/timezone enforcement, campaign API/composer, campaign dispatch, and production migration. The worker is not started by the application. No reminders or campaigns are being sent.
+- Before activation, complete integration tests against the actual Supabase schema, add preference-aware dispatch and AI-provider safeguards, verify campaign authorization/consent, and obtain explicit production approval.
