@@ -173,7 +173,7 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   const message=normalizeQuestion(body.message);
   if(!message)return res.status(400).json({error:"Enter a question to continue."});
   let role="VISITOR";
-  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
+  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
   if(accessToken){
     const client=makeClient(accessToken);
     const {data,error}=await client.auth.getUser(accessToken);
