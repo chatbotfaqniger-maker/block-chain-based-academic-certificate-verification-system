@@ -258,6 +258,6 @@ begin
     raise exception 'engagement job lease is no longer owned';
   end if;
 end;
-$;
+$$;
 revoke all on function public.finish_verity_engagement_job(uuid, uuid, text, text) from public, anon, authenticated;
 grant execute on function public.finish_verity_engagement_job(uuid, uuid, text, text) to service_role;
