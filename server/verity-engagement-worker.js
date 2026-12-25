@@ -26,11 +26,12 @@ export function startVerityEngagementWorker({
 
   async function process(job) {
     try {
-      await deliver(job);
+      const outcome = await deliver(job);
+      const status = outcome?.status === "SKIPPED" ? "SKIPPED" : "SENT";
       const { error } = await client.rpc("finish_verity_engagement_job", {
         p_job_id: job.id,
-        p_status: "SENT",
-        p_error: null
+        p_status: status,
+        p_error: outcome?.reason ? String(outcome.reason).slice(0, 1000) : null
       });
       if (error) throw error;
     } catch (error) {
