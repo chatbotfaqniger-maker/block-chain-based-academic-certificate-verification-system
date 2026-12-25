@@ -2255,7 +2255,7 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  if(b.url&&(!b.url.startsWith("/")||b.url.startsWith("//")||b.url.includes("\\\\")))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
  if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
- const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+ const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
  if(existingError)throw existingError;
  if(existing)return s.status(202).json({campaign:existing,replayed:true});
  const recipients=await getEligibleMarketingRecipients(db);
@@ -2272,7 +2272,7 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  });
  if(campaignError){
   if(campaignError.code==="23505"){
-   const {data:replayed,error}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+   const {data:replayed,error}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
    if(error)throw error;if(replayed)return s.status(202).json({campaign:replayed,replayed:true});
   }
   throw campaignError;
