@@ -2116,8 +2116,8 @@ app.put("/api/engagement/settings",auth,run(async(q,s)=>{
   engagementEnabled:z.boolean().optional(),
   marketingEnabled:z.boolean().optional(),
   timezone:z.string().trim().min(1).max(80).optional(),
-  quietHoursStart:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional(),
-  quietHoursEnd:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/).nullable().optional()
+  quietHoursStart:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  quietHoursEnd:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional()
  }).refine(v=>Object.keys(v).length>0,{message:"At least one setting must be supplied."}).parse(q.body);
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
  const {data:current,error:readError}=await q.supabase.from("UserNotificationSettings").select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",q.user.id).maybeSingle();
