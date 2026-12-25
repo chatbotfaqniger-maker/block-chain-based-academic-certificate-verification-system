@@ -49,7 +49,7 @@ export function createClamDScanner({
         host, port: Number(port), timeoutMs,
         payload: Buffer.from("zVERSION\\0", "ascii")
       });
-      if (!/^ClamAV\\s+\\d/i.test(version)) throw new Error("ClamAV returned an invalid VERSION response");
+      if (!/^ClamAV\s+\d/i.test(version)) throw new Error("ClamAV returned an invalid VERSION response");
 
       const frames = [Buffer.from("zINSTREAM\\0", "ascii")];
       for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
@@ -65,8 +65,8 @@ export function createClamDScanner({
       });
 
       let verdict;
-      if (/^stream:\\s+OK$/i.test(response)) verdict = "CLEAN";
-      else if (/^stream:\\s+.+\\s+FOUND$/i.test(response)) verdict = "INFECTED";
+      if (/^stream:\s+OK$/i.test(response)) verdict = "CLEAN";
+      else if (/^stream:\s+.+\s+FOUND$/i.test(response)) verdict = "INFECTED";
       else throw new Error("ClamAV returned an indeterminate scan response");
 
       const versionParts = version.split("/");
