@@ -231,7 +231,6 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
             ["Revoked credentials in assigned institutions",perInstitution.reduce((sum,row)=>sum+row.revoked,0)]
           );
           scope="your graduate account and institution staff assignments with certificate-read permission";
-        }
       }
       if(!scope)scope="your graduate account";
     }else if(role==="EMPLOYER"){
