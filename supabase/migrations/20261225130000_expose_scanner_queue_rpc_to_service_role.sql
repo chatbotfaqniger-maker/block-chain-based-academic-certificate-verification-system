@@ -1,4 +1,9 @@
 -- Expose only service-role scanner operations through PostgREST's public schema.
+-- Harden the underlying SECURITY DEFINER queue functions against search_path shadowing.
+alter function private.claim_certificate_document_scan_jobs(text, integer) set search_path = '';
+alter function private.complete_certificate_document_scan_job(text, text, text, text, text) set search_path = '';
+alter function private.requeue_stale_certificate_document_scan_jobs(integer, integer) set search_path = '';
+
 -- The underlying queue implementation remains private; no user-facing role can execute these wrappers.
 
 create or replace function public.verity_claim_certificate_document_scan_jobs(
