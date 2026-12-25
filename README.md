@@ -391,3 +391,8 @@ This extends the existing Notification Centre and browser-push subscription syst
 - Feedback stores a one-way SHA-256 answer fingerprint, rating, optional reason, experience category, approved source path and timestamp; raw questions, answers and conversation transcripts are not persisted.
 - Visitor feedback is anonymous. Authenticated identity and experience are derived server-side. Database access is restricted to the service role.
 - Feedback is an evaluation signal only; it does not automatically publish knowledge, change retrieval behavior or train a model. Admin review and knowledge-management workflows remain future work.
+
+
+### AI workspace data questions
+
+The AI chat endpoint supports a limited first set of authenticated natural-language workspace questions about credential, verification and access-request totals. These use fixed, server-side, read-only count queries scoped to the verified user's role and organization ownership; the model never generates SQL. Responses contain aggregate counts and a live-data timestamp, not certificate/student rows. Broader analytics, staff scopes and drill-downs remain gated on permission and isolation tests.

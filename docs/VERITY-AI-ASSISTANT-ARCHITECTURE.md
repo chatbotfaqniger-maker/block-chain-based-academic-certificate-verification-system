@@ -340,3 +340,10 @@ The assistant now offers helpful / not-helpful feedback on grounded answers. Fee
 - A future Admin knowledge console may aggregate these signals, but must apply minimum cohort thresholds and data minimization before displaying trends. No feedback is automatically treated as truth or used for model training.
 
 This is a foundation only: reviewer queues, feedback clustering, evaluation dashboards, knowledge publishing and re-index workflows remain future phases.
+
+
+## 15. Natural-language workspace questions — first release slice
+
+The authenticated chat endpoint recognizes a narrow set of workspace-data intents (counts, totals, overviews and status questions about credentials, verifications and access requests). It answers these with fixed Supabase count queries rather than model-generated SQL. The server derives the user and role from the verified session and derives organization scope from the authenticated account's ownership relationship. Graduate queries are restricted to the graduate's own credential and access-grant records; institution-owner queries are restricted to their institution; employer-owner queries are restricted to their own verifier activity; Admin queries return platform-level aggregate counts. The result is a read-only aggregate with a live-data timestamp and a separate live-data citation.
+
+The first slice intentionally does not return certificate rows, student details, document contents, or arbitrary filters. It does not yet support institution staff analytics, trend analysis, drill-downs, or arbitrary natural-language data exploration. Those require explicit permission checks and dedicated tests before expansion. Questions outside the narrow intent gate continue through approved-document retrieval and grounded answer generation.
