@@ -2771,4 +2771,10 @@ async function start(){
   process.once("SIGTERM",()=>shutdown("SIGTERM"));
   process.once("SIGINT",()=>shutdown("SIGINT"));
 }
-start().catch(e=>{console.error(e);process.exit(1);});
+
+// Export the Express app for isolated HTTP integration tests. Production startup
+// remains unchanged when this module is executed directly with `node server/index.js`.
+export default app;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch(e=>{console.error(e);process.exit(1);});
+}
