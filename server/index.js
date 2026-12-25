@@ -145,7 +145,7 @@ const corsOrigins=[...new Set([
 app.use(cors({
   origin:corsOrigins.length?corsOrigins:false,
   credentials:true,
-  allowedHeaders:["Authorization","Content-Type","X-File-Name"],
+  allowedHeaders:["Authorization","Content-Type","X-File-Name","Idempotency-Key"],
   methods:["GET","POST","PUT","PATCH","DELETE","OPTIONS"]
 }));
 app.use(express.json({limit:"1mb"}));
