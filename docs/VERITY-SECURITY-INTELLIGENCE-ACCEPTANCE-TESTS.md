@@ -147,3 +147,17 @@ Record the following in the PR before changing Draft status:
 - Known failures, waived tests (with owner and rationale), and remediation commits.
 
 A static code review, a green unit-test suite, or a UI screenshot alone does not prove tenant isolation. Keep PR #22 Draft until all applicable gates are supported by recorded evidence.
+
+
+## 10. Two-tenant staff RLS regression contract
+
+A disposable PostgreSQL job now applies the repository's staff, organization, certificate and document RLS migrations, then tests two independent institution tenants. The contract verifies:
+
+- certificates:read exposes only the assigned institution and its certificates.
+- certificates:read does not grant document metadata or private storage-object access.
+- documents:download adds access only to clean documents belonging to the same assigned tenant.
+- Staff assigned to Tenant A cannot enumerate or read Tenant B institutions, certificates, document metadata or files.
+- Suspended assignments and accounts whose verified profile role is not GRADUATE fail closed.
+- Read-only staff cannot update credentials.
+
+The regression also removes the legacy verity_document_staff_read policy. That permissive policy could otherwise OR together with the newer document policy and bypass its stricter permission and clean-scan conditions. The test is CI-only and uses an isolated PostgreSQL service; it does not authorize production migration execution.
