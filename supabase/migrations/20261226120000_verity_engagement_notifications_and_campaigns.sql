@@ -55,11 +55,14 @@ create table if not exists public."EngagementNotificationJob" (
     check ("status" in ('PENDING', 'PROCESSING', 'SENT', 'SKIPPED', 'FAILED')),
   "attempts" integer not null default 0,
   "claimedAt" timestamptz,
+  "claimToken" uuid,
   "sentAt" timestamptz,
   "lastError" text,
   "createdAt" timestamptz not null default now(),
   unique ("userId", "cycleStartedAt", "milestoneHours")
 );
+alter table public."EngagementNotificationJob"
+  add column if not exists "claimToken" uuid;
 create index if not exists "EngagementNotificationJob_due_idx"
   on public."EngagementNotificationJob" ("scheduledAt")
   where "status" in ('PENDING', 'FAILED');
@@ -151,6 +154,7 @@ begin
 
   update public."EngagementNotificationJob"
      set "status" = 'SKIPPED',
+         "claimToken" = null,
          "lastError" = 'User became active before the inactivity milestone.'
    where "userId" = p_user_id
      and "status" in ('PENDING', 'FAILED', 'PROCESSING');
@@ -175,6 +179,7 @@ returns table (
   "milestoneHours" integer,
   "cycleStartedAt" timestamptz,
   "attempts" integer,
+  "claimToken" uuid,
   "role" text,
   "fullName" text
 )
@@ -203,13 +208,14 @@ begin
     update public."EngagementNotificationJob" j
        set "status" = 'PROCESSING',
            "claimedAt" = now(),
+           "claimToken" = gen_random_uuid(),
            "attempts" = j."attempts" + 1,
            "lastError" = null
       from due
      where j."id" = due."id"
-    returning j."id", j."userId", j."milestoneHours", j."cycleStartedAt", j."attempts"
+    returning j."id", j."userId", j."milestoneHours", j."cycleStartedAt", j."attempts", j."claimToken"
   )
-  select c."id", c."userId", c."milestoneHours", c."cycleStartedAt", c."attempts",
+  select c."id", c."userId", c."milestoneHours", c."cycleStartedAt", c."attempts", c."claimToken",
          u."role"::text, u."fullName"
     from claimed c
     join public."User" u on u."id" = c."userId";
@@ -220,6 +226,7 @@ grant execute on function public.claim_verity_engagement_jobs(integer) to servic
 
 create or replace function public.finish_verity_engagement_job(
   p_job_id uuid,
+  p_claim_token uuid,
   p_status text,
   p_error text default null
 )
@@ -241,10 +248,16 @@ begin
          "scheduledAt" = case when p_status = 'FAILED'
            then now() + make_interval(mins => least(60, greatest(5, (5 * power(2, "attempts"))::integer)))
            else "scheduledAt" end,
-         "lastError" = left(p_error, 1000)
+         "lastError" = left(p_error, 1000),
+         "claimToken" = null,
+         "claimedAt" = null
    where "id" = p_job_id
+     and "claimToken" = p_claim_token
      and "status" = 'PROCESSING';
+  if not found then
+    raise exception 'engagement job lease is no longer owned';
+  end if;
 end;
-$$;
-revoke all on function public.finish_verity_engagement_job(uuid, text, text) from public, anon, authenticated;
-grant execute on function public.finish_verity_engagement_job(uuid, text, text) to service_role;
+$;
+revoke all on function public.finish_verity_engagement_job(uuid, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.finish_verity_engagement_job(uuid, uuid, text, text) to service_role;
