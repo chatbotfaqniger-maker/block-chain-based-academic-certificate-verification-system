@@ -20,6 +20,7 @@ import { startBulkCertificateWorker } from "./bulk-certificate-worker.js";
 import { createClamDScanner, startCertificateScanWorker } from "./certificate-scan-worker.js";
 import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
+import { loadApprovedKnowledge, normalizeQuestion, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -27,6 +28,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+const VERITY_AI_ENABLED = process.env.VERITY_AI_ENABLED === "true";
+let verityAiKnowledgePromise;
 const SUPABASE_SERVER_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
 const STUDENT_IMPORT_WORKER_ENABLED = process.env.ENABLE_STUDENT_IMPORT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const BULK_CERTIFICATE_WORKER_ENABLED = process.env.ENABLE_BULK_CERTIFICATE_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
@@ -163,6 +166,40 @@ async function auth(req,res,next) {
     next();
   } catch(e) { res.status(401).json({error:e.message||"Authentication failed."}); }
 }
+const aiChatLimiter=rateLimit({windowMs:900000,limit:12,standardHeaders:true,legacyHeaders:false});
+app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
+  if(!VERITY_AI_ENABLED)return res.status(503).json({status:"disabled",error:"VERITY AI is not enabled yet."});
+  const body=z.object({message:z.string().trim().min(2).max(2000)}).parse(req.body||{});
+  const message=normalizeQuestion(body.message);
+  if(!message)return res.status(400).json({error:"Enter a question to continue."});
+  let role="VISITOR";
+  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
+  if(accessToken){
+    const client=makeClient(accessToken);
+    const {data,error}=await client.auth.getUser(accessToken);
+    if(error||!data.user)return res.status(401).json({error:"Your session has expired. Please sign in again."});
+    const profile=await profileFor(client,data.user);
+    role=profile.role;
+  }
+  verityAiKnowledgePromise ||= loadApprovedKnowledge(path.resolve(root,".."));
+  const documents=await verityAiKnowledgePromise;
+  const retrieved=retrieveKnowledge(message,documents,5);
+  if(!retrieved.length)return res.json({
+    status:"needs_support",
+    answer:"I cannot confirm this from the currently approved VERITY guidance. Please use the existing Issue Resolution Centre or contact an authorized VERITY administrator.",
+    citations:[]
+  });
+  const result=await generateGroundedAnswer({question:message,role,retrieved});
+  if(result.status==="provider_not_configured")return res.status(503).json({status:"provider_not_configured",error:"VERITY AI knowledge retrieval is ready, but the server-side AI provider has not been configured."});
+  if(result.status!=="answered")return res.json({
+    status:"needs_support",
+    answer:"I could not produce a properly sourced answer. Please use the existing Issue Resolution Centre or contact an authorized VERITY administrator.",
+    citations:[]
+  });
+  res.setHeader("Cache-Control","no-store");
+  res.json({status:"answered",answer:result.answer,citations:result.citations});
+}));
+
 const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"Permission denied."});
 
 const ORGANIZATION_CAPABILITIES=["ISSUE_CREDENTIALS","VERIFY_CREDENTIALS"];
@@ -220,7 +257,7 @@ async function notifyVerityAdmins(payload){
  await Promise.all((admins||[]).map(a=>createVerityNotification(a.id,payload)));
 }
 
-app.get("/api/health",(_q,s)=>s.json({status:"ok",database:configured?"supabase_data_api_configured":"not_configured",blockchain:chainStatus(),notifications:{inAppConfigured:Boolean(SUPABASE_SERVER_KEY),browserPushConfigured:Boolean(SUPABASE_SERVER_KEY&&process.env.VAPID_PUBLIC_KEY&&process.env.VAPID_PRIVATE_KEY),adminEmailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM)},documentSecurity:{storage:"private",integrity:"sha256_verified_on_download",malwareScanning:false,maximumUploadBytes:10485760},workers:{studentRosterImport:STUDENT_IMPORT_WORKER_ENABLED,bulkCertificateIssuance:BULK_CERTIFICATE_WORKER_ENABLED}}));
+app.get("/api/health",(_q,s)=>s.json({status:"ok",database:configured?"supabase_data_api_configured":"not_configured",blockchain:chainStatus(),notifications:{inAppConfigured:Boolean(SUPABASE_SERVER_KEY),browserPushConfigured:Boolean(SUPABASE_SERVER_KEY&&process.env.VAPID_PUBLIC_KEY&&process.env.VAPID_PRIVATE_KEY),adminEmailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM)},documentSecurity:{storage:"private",integrity:"sha256_verified_on_download",malwareScanning:false,maximumUploadBytes:10485760},workers:{studentRosterImport:STUDENT_IMPORT_WORKER_ENABLED,bulkCertificateIssuance:BULK_CERTIFICATE_WORKER_ENABLED},aiAssistant:{enabled:VERITY_AI_ENABLED,providerConfigured:Boolean(process.env.VERITY_AI_BASE_URL&&process.env.VERITY_AI_API_KEY&&process.env.VERITY_AI_MODEL)}}));
 
 app.get("/api/directory/organizations",run(async(q,s)=>{
  const term=String(q.query.search||"").trim().slice(0,100);
