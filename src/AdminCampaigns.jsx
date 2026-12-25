@@ -55,7 +55,7 @@ export default function AdminCampaigns({api,notice}){
   </section>
   <section className="panel">
    <div className="panel-head"><div><h3>Campaign history</h3><p>Recent campaign queue status and aggregate delivery counts.</p></div></div>
-   {history.length?history.map(c=><div className="rowitem" key={c.id}><div><b>{c.title}</b><small>{(c.channels||[]).join(" + ")} · {new Date(c.createdAt).toLocaleString()} · {c.recipientCount} channel deliveries</small><small>{c.sentCount} sent · {c.failedCount} failed</small></div><span className={"tag "+String(c.status||"").toLowerCase()}>{c.status}</span></div>):<p className="muted">No campaigns have been created yet.</p>}
+   {history.length?history.map(c=><div className="rowitem" key={c.id}><div><b>{c.title}</b><small>{(c.channels||[]).join(" + ")} · {new Date(c.createdAt).toLocaleString()} · {c.recipientCount} channel deliveries</small><small>{c.sentCount} sent · {c.failedCount} failed · {c.skippedCount||0} skipped</small></div><span className={"tag "+String(c.status||"").toLowerCase()}>{c.status}</span></div>):<p className="muted">No campaigns have been created yet.</p>}
   </section>
  </div>;
 }
