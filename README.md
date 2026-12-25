@@ -367,3 +367,6 @@ This extends the existing Notification Centre and browser-push subscription syst
 - Added a reusable engagement worker module and unit tests for successful delivery and retry recording.
 - **Not yet wired or enabled:** authenticated activity tracking, approved AI copy generation, quiet-hours/timezone enforcement, campaign API/composer, campaign dispatch, and production migration. The worker is not started by the application. No reminders or campaigns are being sent.
 - Before activation, complete integration tests against the actual Supabase schema, add preference-aware dispatch and AI-provider safeguards, verify campaign authorization/consent, and obtain explicit production approval.
+
+- Follow-up review fixes: authenticated users can create their own notification-settings row without gaining cross-user access; meaningful activity now also invalidates queued or in-flight reminder jobs for that inactivity cycle; removed redundant worker retry branching.
+- **Validation limitation:** no GitHub Actions run was returned for the latest worker commit, and the migration has not been applied to any database. The worker still has no production delivery handler and is not started by the application.
