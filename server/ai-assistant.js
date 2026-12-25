@@ -92,7 +92,10 @@ function getProviderConfig(env) {
   if (!baseUrl || !apiKey || !model) return null;
   let parsed;
   try { parsed = new URL(baseUrl); } catch { return null; }
-  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") return null;
+  const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(isLoopback && parsed.protocol === "http:")) return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  if (!parsed.hostname) return null;
   return { baseUrl: parsed.toString().replace(/\/$/, ""), apiKey, model };
 }
 export async function generateGroundedAnswer({ question, role = "VISITOR", retrieved, env = process.env, fetchImpl = fetch }) {
