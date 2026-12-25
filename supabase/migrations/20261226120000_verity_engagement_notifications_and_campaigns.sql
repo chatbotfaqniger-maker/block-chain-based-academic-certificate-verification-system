@@ -80,6 +80,7 @@ create table if not exists public."NotificationCampaign" (
   "recipientCount" integer not null default 0,
   "sentCount" integer not null default 0,
   "failedCount" integer not null default 0,
+  "skippedCount" integer not null default 0,
   "createdAt" timestamptz not null default now(),
   "updatedAt" timestamptz not null default now()
 );
