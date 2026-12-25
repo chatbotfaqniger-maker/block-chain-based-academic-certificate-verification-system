@@ -2361,10 +2361,12 @@ async function start(){
         db.from("NotificationPreference").select("inAppEnabled,pushEnabled").eq("userId",job.userId).eq("category","PLATFORM").maybeSingle()
       ]);
       if(stateError)throw stateError;if(settingsError)throw settingsError;if(prefError)throw prefError;
-      if(!state||state.cycleStartedAt!==job.cycleStartedAt||new Date(state.lastActivityAt).getTime()>new Date(job.scheduledAt||Date.now()).getTime()-job.milestoneHours*3600000) return;
-      if(settings?.engagementEnabled===false||isQuietNow(settings))return;
+      if(!state||new Date(state.cycleStartedAt).getTime()!==new Date(job.cycleStartedAt).getTime())return {status:"SKIPPED",reason:"The inactivity cycle has changed."};
+      if(Date.now()-new Date(state.lastActivityAt).getTime()<Number(job.milestoneHours)*3600000)return {status:"SKIPPED",reason:"The user is active."};
+      if(settings?.engagementEnabled===false)return {status:"SKIPPED",reason:"Engagement reminders are disabled."};
+      if(isQuietNow(settings))return {status:"SKIPPED",reason:"The user's quiet hours are active."};
       const inApp=pref?.inAppEnabled!==false,push=pref?.pushEnabled!==false;
-      if(!inApp&&!push)return;
+      if(!inApp&&!push)return {status:"SKIPPED",reason:"Platform notifications are disabled."};
       const milestone=Number(job.milestoneHours);
       const title=milestone===12?"A quick VERITY check-in":"Your VERITY workspace is here";
       const body=milestone===12
@@ -2375,6 +2377,7 @@ async function start(){
         if(error)throw error;
       }
       if(push)await sendVerityPush([job.userId],{title:"VERITY · "+title,body,url:"/"});
+      return {status:"SENT"};
     };
     stopVerityEngagementWorker=startVerityEngagementWorker({client:workerClient,deliver:deliverEngagement});
     console.log("VERITY engagement reminders: enabled (12h/24h, preference and quiet-hour checked).");
