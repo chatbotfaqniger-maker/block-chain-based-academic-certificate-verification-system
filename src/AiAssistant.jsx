@@ -14,7 +14,8 @@ export default function AiAssistant({ user = null }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [messages, setMessages] = useState([]);\n  const [feedback, setFeedback] = useState({});
+  const [messages, setMessages] = useState([]);
+  const [feedback, setFeedback] = useState({});
   const endRef = useRef(null);
 
   useEffect(() => {
