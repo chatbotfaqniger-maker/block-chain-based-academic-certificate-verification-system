@@ -53,3 +53,32 @@ test("blocks common secret and token formats", () => {
   assert.equal(containsSensitiveCredential("-----BEGIN PRIVATE KEY-----"), true);
   assert.equal(containsSensitiveCredential("How do I verify a certificate?"), false);
 });
+
+test("provider URL rejects credentials, query strings and fragments", async () => {
+  const retrieved = [{ title: "Registration", text: "Approved registration guidance.", source: "guide", documentTitle: "Guide" }];
+  for (const baseUrl of [
+    "https://user:pass@example.com/v1",
+    "https://example.com/v1?forward=1",
+    "https://example.com/v1#fragment",
+    "http://example.com/v1"
+  ]) {
+    const result = await generateGroundedAnswer({
+      question: "How do I register?", retrieved,
+      env: { VERITY_AI_BASE_URL: baseUrl, VERITY_AI_API_KEY: "secret", VERITY_AI_MODEL: "test" },
+      fetchImpl: async () => { throw new Error("fetch must not be called for an unsafe URL"); }
+    });
+    assert.deepEqual(result, { status: "provider_not_configured" });
+  }
+});
+test("provider permits HTTPS endpoint without URL credentials or query data", async () => {
+  const result = await generateGroundedAnswer({
+    question: "How do I register?",
+    retrieved: [{ title: "Registration", text: "Approved registration guidance.", source: "guide", documentTitle: "Guide" }],
+    env: { VERITY_AI_BASE_URL: "https://api.example.com/v1", VERITY_AI_API_KEY: "secret", VERITY_AI_MODEL: "test" },
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://api.example.com/v1/chat/completions");
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "Use the registration process [S1]." } }] }) };
+    }
+  });
+  assert.equal(result.status, "answered");
+});
