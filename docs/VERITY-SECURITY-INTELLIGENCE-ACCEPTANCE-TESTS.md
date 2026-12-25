@@ -185,3 +185,9 @@ The isolated HTTP integration suite also exercises the graduate-role institution
 
 This HTTP fixture verifies that application logic respects the institution rows returned by RLS. It does not replace the separate two-tenant PostgreSQL test, which applies the actual migrations and verifies database-level isolation.
 - A graduate account with no institution rows visible through Organization RLS receives only its personal graduate metrics; no institution-level certificate aggregates are issued.
+
+## 13. Engagement reminder lease ownership
+
+The engagement reminder queue uses a unique claim token per processing lease. A worker may finish, skip or fail a reminder only while it still owns that exact token. Reclaiming a stale job rotates the token; recording new user activity invalidates any in-flight token. This prevents an expired worker from completing a job that has already been reclaimed by another worker.
+
+The worker contract tests assert that the claimed token is forwarded for success, skip and failure outcomes. The PostgreSQL migration and function behavior still require a completed isolated CI run before release.
