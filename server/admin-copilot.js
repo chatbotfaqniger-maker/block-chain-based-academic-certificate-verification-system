@@ -1,4 +1,5 @@
 function validDate(value) {
+  if (value === null || value === undefined || value === "") return null;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
 }
@@ -17,6 +18,7 @@ const BRIEFING_METRICS = [
 export function buildAdminCopilotBriefing({ counts = {}, collectedAt = new Date() } = {}) {
   const observed = validDate(collectedAt);
   if (!observed) throw new TypeError("collectedAt must be a valid date");
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) throw new TypeError("counts must be an object");
   const from = new Date(observed.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const metrics = BRIEFING_METRICS.map(([key, label, sourceTable, filters]) => {
     const value = counts[key];
