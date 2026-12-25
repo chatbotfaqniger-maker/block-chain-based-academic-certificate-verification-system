@@ -2269,9 +2269,14 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
   try{
    const {error}=await db.from("Notification").insert({id:crypto.randomUUID(),userId:item.userId,type:"PLATFORM_ANNOUNCEMENT",category:"PLATFORM",title:b.title,body:b.body,url:b.url||"/",metadata:{campaignId:id},createdAt:new Date().toISOString()});
    if(error)throw error;
-   await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");
+   const {error:statusError}=await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");
+   if(statusError)throw statusError;
    sent++;
-  }catch(error){await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");failed++;}
+  }catch(error){
+   const {error:recordError}=await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","IN_APP");
+   if(recordError)console.error("Campaign recipient outcome could not be recorded:",recordError.message);
+   failed++;
+  }
  }
  const emailItems=selected.filter(x=>x.channel==="EMAIL");
  if(emailItems.length){
@@ -2282,9 +2287,14 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
    const results=await Promise.all(batch.map(async item=>{
     try{
      await transporter.sendMail({from:process.env.SMTP_FROM,to:item.user.email,subject:b.title,text:b.body+(b.url?"\n\nOpen VERITY: "+b.url:""),html:"<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65\"><div style=\"background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700\">VERITY</div><div style=\"padding:26px\"><h2>"+escapeHtml(b.title)+"</h2><p>"+escapeHtml(b.body).replace(/\n/g,"<br>")+"</p>"+(b.url?"<p><a href=\""+escapeHtml(b.url)+"\">Open VERITY</a></p>":"")+"<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>"});
-     await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");
+     const {error:statusError}=await db.from("NotificationCampaignRecipient").update({status:"SENT",sentAt:new Date().toISOString(),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");
+     if(statusError)throw statusError;
      return true;
-    }catch(error){await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");return false;}
+    }catch(error){
+     const {error:recordError}=await db.from("NotificationCampaignRecipient").update({status:"FAILED",lastError:String(error.message||error).slice(0,500),attempts:1}).eq("campaignId",id).eq("userId",item.userId).eq("channel","EMAIL");
+     if(recordError)console.error("Campaign recipient outcome could not be recorded:",recordError.message);
+     return false;
+    }
    }));
    sent+=results.filter(Boolean).length;failed+=results.filter(x=>!x).length;
   }
