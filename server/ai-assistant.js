@@ -53,8 +53,7 @@ function splitSections(markdown, sourcePath) {
 }
 export async function loadApprovedKnowledge(rootDirectory) {
   const sources = [
-    { path: "docs/USER_GUIDE.md", title: "VERITY User Guide" },
-    { path: "docs/VERITY-RECORD-INTEGRITY-AND-APPROVAL-POLICY.md", title: "VERITY Record Integrity and Approval Policy" }
+    { path: "docs/USER_GUIDE.md", title: "VERITY User Guide" }
   ];
   const documents = [];
   for (const source of sources) {
