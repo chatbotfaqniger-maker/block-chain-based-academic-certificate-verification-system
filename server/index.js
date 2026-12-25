@@ -12,6 +12,7 @@ import { z } from "zod";
 import { createVerityMarketingMp4 } from "./marketing-video.js";
 import { connectChain, chainStatus, issueOnChain, revokeOnChain, verifyOnChain } from "./chain.js";
 import { STAFF_PERMISSIONS, isValidStaffPermissions, hasStaffPermission } from "./staff-permissions.js";
+import { staffAnalyticsOrganizationIds } from "./ai-workspace-scope.js";
 import { isCertificateAccessActive } from "./certificate-access.js";
 import { parseRosterCsv } from "./student-roster.js";
 import { createVerificationRateLimiter } from "./rate-limits.js";
@@ -206,23 +207,57 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
       facts=[["Your credentials",total],["Active credentials",active],["Revoked credentials",revoked],["Access requests",requests]];
       scope="your graduate account";
     }else if(role==="EMPLOYER"){
-      const {data:org,error}=await workspaceClient.from("Organization").select("id,name,type,status").eq("ownerId",workspaceUser.id).maybeSingle();
-      if(error)throw error;
-      if(!org)return res.json({status:"needs_support",answer:"I could not find an organization workspace linked to your account. Please use the Issue Resolution Centre.",citations:[]});
-      const [verifications,requests]=await Promise.all([
-        count("Verification",[["organizationId",org.id]]),
-        count("CertificateAccessGrant",[["organizationId",org.id]])
-      ]);
-      facts=[["Verifications",verifications],["Access requests",requests]];
-      if(org.type==="INSTITUTION"){
-        const [credentials,active,revoked]=await Promise.all([
-          count("Certificate",[["organizationId",org.id]]),
-          count("Certificate",[["organizationId",org.id],["status","ACTIVE"]]),
-          count("Certificate",[["organizationId",org.id],["status","REVOKED"]])
-        ]);
-        facts.unshift(["Credentials issued",credentials],["Active credentials",active],["Revoked credentials",revoked]);
+      // Staff receive read-only analytics only for active, approved institution
+      // assignments that explicitly grant certificates:read. Never treat them
+      // as institution owners or infer scope from browser-supplied organization IDs.
+      const assignedStaff=await activeStaffFor(workspaceClient,workspaceUser.id);
+      const readableOrganizationIds=staffAnalyticsOrganizationIds(assignedStaff);
+      if(readableOrganizationIds.length){
+        const {data:organizations,error:organizationError}=await workspaceClient
+          .from("Organization").select("id")
+          .in("id",readableOrganizationIds).eq("status","APPROVED").eq("type","INSTITUTION");
+        if(organizationError)throw organizationError;
+        const scopedOrganizationIds=(organizations||[])
+          .map(organization=>organization.id)
+          .filter(id=>readableOrganizationIds.includes(id));
+        if(scopedOrganizationIds.length){
+          const perInstitution=await Promise.all(scopedOrganizationIds.map(async organizationId=>{
+            const [credentials,active,revoked]=await Promise.all([
+              count("Certificate",[["organizationId",organizationId]]),
+              count("Certificate",[["organizationId",organizationId],["status","ACTIVE"]]),
+              count("Certificate",[["organizationId",organizationId],["status","REVOKED"]])
+            ]);
+            return {credentials,active,revoked};
+          }));
+          facts=[
+            ["Credentials in your assigned institutions",perInstitution.reduce((sum,row)=>sum+row.credentials,0)],
+            ["Active credentials",perInstitution.reduce((sum,row)=>sum+row.active,0)],
+            ["Revoked credentials",perInstitution.reduce((sum,row)=>sum+row.revoked,0)]
+          ];
+          scope="institution staff assignments where you have certificate-read permission";
+        }
       }
-      scope="your own "+(org.type==="INSTITUTION"?"institution":"employer")+" workspace";
+      // Preserve the existing employer-owner view only when no eligible staff
+      // analytics scope was resolved. Each path remains server-derived.
+      if(!facts.length){
+        const {data:org,error:orgError}=await workspaceClient.from("Organization").select("id,name,type,status").eq("ownerId",workspaceUser.id).maybeSingle();
+        if(orgError)throw orgError;
+        if(!org)return res.json({status:"needs_support",answer:"I could not find an organization workspace linked to your account. Please use the Issue Resolution Centre.",citations:[]});
+        const [verifications,requests]=await Promise.all([
+          count("Verification",[["organizationId",org.id]]),
+          count("CertificateAccessGrant",[["organizationId",org.id]])
+        ]);
+        facts=[["Verifications",verifications],["Access requests",requests]];
+        if(org.type==="INSTITUTION"){
+          const [credentials,active,revoked]=await Promise.all([
+            count("Certificate",[["organizationId",org.id]]),
+            count("Certificate",[["organizationId",org.id],["status","ACTIVE"]]),
+            count("Certificate",[["organizationId",org.id],["status","REVOKED"]])
+          ]);
+          facts.unshift(["Credentials issued",credentials],["Active credentials",active],["Revoked credentials",revoked]);
+        }
+        scope="your own "+(org.type==="INSTITUTION"?"institution":"employer")+" workspace";
+      }
     }else if(role==="ADMIN"){
       const [credentials,verifications,organizations]=await Promise.all([
         count("Certificate"),count("Verification"),count("Organization")
