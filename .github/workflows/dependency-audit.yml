@@ -1,0 +1,82 @@
+name: VERITY dependency audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "npm-shrinkwrap.json"
+      - ".github/workflows/dependency-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Resolve and report dependency advisories
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ""
+
+      - name: Resolve a temporary lockfile without running package scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Verify a clean install from the generated lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Capture full dependency audit
+        run: npm audit --json > full-audit.json || true
+
+      - name: Capture production dependency audit
+        run: npm audit --omit=dev --json > production-audit.json || true
+
+      - name: Summarize advisory details
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          for (const file of ['full-audit.json', 'production-audit.json']) {
+            if (!fs.existsSync(file)) {
+              console.log(`\n## ${file}: report unavailable`);
+              continue;
+            }
+            let report;
+            try { report = JSON.parse(fs.readFileSync(file, 'utf8')); }
+            catch { console.log(`\n## ${file}: invalid JSON report`); continue; }
+            console.log(`\n## ${file}`);
+            console.log('Counts:', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+            for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+              console.log(JSON.stringify({
+                package: name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                fixAvailable: item.fixAvailable,
+                advisories: (item.via ?? []).map(v => typeof v === 'string' ? v : ({
+                  title: v.title, url: v.url, range: v.range
+                }))
+              }));
+            }
+          }
+          NODE
+
+      - name: Upload audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verity-dependency-audit
+          path: |
+            full-audit.json
+            production-audit.json
+            package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
