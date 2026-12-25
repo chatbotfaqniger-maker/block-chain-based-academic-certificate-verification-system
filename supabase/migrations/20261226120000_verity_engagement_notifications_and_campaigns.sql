@@ -172,8 +172,8 @@ begin
       from public."EngagementNotificationJob" j
       join public."UserEngagementState" e on e."userId" = j."userId"
       where (
-        (j."status" in ('PENDING', 'FAILED') and j."scheduledAt" <= now())
-        or (j."status" = 'PROCESSING' and j."claimedAt" < now() - interval '15 minutes')
+        ((j."status" = 'PENDING' or (j."status" = 'FAILED' and j."attempts" < 5)) and j."scheduledAt" <= now())
+        or (j."status" = 'PROCESSING' and j."claimedAt" < now() - interval '15 minutes' and j."attempts" < 5)
       )
       and e."lastActivityAt" <= j."scheduledAt" - make_interval(hours => j."milestoneHours")
       order by j."scheduledAt"
@@ -218,6 +218,9 @@ begin
   update public."EngagementNotificationJob"
      set "status" = p_status,
          "sentAt" = case when p_status = 'SENT' then now() else null end,
+         "scheduledAt" = case when p_status = 'FAILED'
+           then now() + make_interval(mins => least(60, greatest(5, (5 * power(2, "attempts"))::integer)))
+           else "scheduledAt" end,
          "lastError" = left(p_error, 1000)
    where "id" = p_job_id
      and "status" = 'PROCESSING';
