@@ -49,7 +49,7 @@ returns table (
 )
 language plpgsql
 security invoker
-set search_path = public, pg_temp
+set search_path = ''
 as $
 begin
   return query
@@ -93,7 +93,7 @@ create or replace function public.finish_verity_campaign_recipient(
 returns void
 language plpgsql
 security invoker
-set search_path = public, pg_temp
+set search_path = ''
 as $
 declare
   v_campaign_id uuid;
