@@ -297,3 +297,33 @@ Every table must have RLS. Conversation access must be owner-scoped. Knowledge v
 ## 11. Current implementation dependencies
 
 The inspected Render service currently has Supabase and notification variables, but no AI provider or embedding provider key was present in the service's environment-variable names. Therefore this architecture can be prepared and tested with mocked provider responses, but live generative answers must remain disabled until a provider is selected and its server-side secret is configured. Do not expose or reuse unrelated API keys.
+
+
+## 12. Engagement reminders, Web Push and Admin campaigns
+
+The existing Notification Centre is the single user-facing inbox. The current application already contains per-user notification preferences, push subscription registration, a service worker that displays push notifications, server-side VAPID delivery helpers, and an Admin broadcast-email route. The following requirements extend that foundation; they are not evidence that the scheduled AI engagement workflow or push campaign composer is already implemented.
+
+### Lifecycle cadence and content
+- Trigger a first engagement message after 12 hours without meaningful activity and a second, different message after 24 hours if inactivity continues. These are inactivity milestones, not a recurring 12-hour spam loop.
+- Track milestone delivery idempotently per user and inactivity episode. Reset the episode only after meaningful authenticated activity. A worker must safely claim due work, tolerate retries and avoid duplicate sends across instances.
+- Use server-resolved role and approved workspace context to create a useful reminder, greeting or next-step prompt. Keep lock-screen content generic and privacy-safe; detailed personal context belongs behind authentication.
+- Generate original short copy through the approved AI provider only when the AI feature flag, provider configuration and cost controls allow it. No impersonation, false emotional claims, guilt-based engagement, or unattributed third-party quotations. If AI is unavailable, use reviewed fallback text and identify it as a fallback internally; do not claim it was AI-generated.
+- Respect timezone, quiet hours, opt-out and a configurable frequency cap. Separate engagement reminders from marketing/upgrade preferences. Essential security and account notices retain their existing policy treatment.
+
+### Push delivery contract
+- Reuse `PushSubscription`, the existing VAPID public/private key configuration, server-only send helper and `public/sw.js`. Do not expose private keys or service-role credentials.
+- Send Web Push only to valid, opted-in subscriptions. Remove expired endpoints on 404/410, record aggregate results and keep a durable in-app copy in the Notification Centre.
+- Background delivery depends on browser/device Web Push support, granted permission, a live subscription and OS notification settings. The UI must explain this limitation accurately and provide an in-app fallback.
+- Never include certificate data, student identifiers, private organization analytics or other sensitive record content in push title/body.
+
+### Admin marketing and upgrade campaigns
+- Extend the current Admin announcement/broadcast surface with one campaign composer that combines marketing and product/upgrade information in a single message.
+- Support title/body, optional deep link, audience preview/count, immediate or scheduled send, explicit final confirmation, campaign status and aggregate delivery outcomes.
+- Target all eligible users while respecting marketing consent, category preferences, channel preferences, unsubscribe state, valid subscriptions and rate/frequency caps. A promotional upgrade announcement is marketing for preference/consent handling.
+- Enforce verified System Administrator authorization on every server endpoint and worker dispatch. Store an auditable campaign record and dispatch outcomes; do not trust client-supplied role or audience claims.
+- If email is enabled later, apply email consent and provider configuration independently. A push opt-in must not be interpreted as email consent.
+
+### Required validation
+Test 12/24-hour boundaries, inactivity reset, timezones and quiet hours, opt-outs, per-channel preferences, role-specific content scope, idempotent retries, multiple worker instances, push expiration cleanup, privacy-safe lock-screen content, Admin authorization, campaign preview/confirmation and audit reporting. No live campaign may be sent by tests.
+
+This section is a product requirement. It does not assert that the scheduler, durable queue, campaign UI or AI content generation is currently implemented or enabled. Production schema changes, secret/configuration changes, sending live notifications and deployment require separate review and approval.
