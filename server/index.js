@@ -1480,7 +1480,7 @@ app.get("/api/organization/certificate-design/templates",auth,roles("EMPLOYER"),
 }));
 app.post("/api/organization/certificate-design/templates",auth,roles("EMPLOYER"),run(async(q,s)=>{
  const access=await certificateDesignInstitution(q);if(access.error)return s.status(access.status).json({error:access.error});
- const b=z.object({name:z.string().trim().min(2).max(120),sourceType:z.literal("VERITY_TEMPLATE"),templateKey:z.enum(["verity-heritage","verity-modern","verity-signature"]),pageSize:z.enum(["A4_LANDSCAPE","A4_PORTRAIT","LETTER_LANDSCAPE","LETTER_PORTRAIT"]).default("A4_LANDSCAPE"),fieldLayout:z.record(z.any()).default({})}).parse(q.body);
+ const b=z.object({name:z.string().trim().min(2).max(120),sourceType:z.literal("VERITY_TEMPLATE"),templateKey:z.enum(["verity-heritage","verity-modern","verity-signature"]),pageSize:z.enum(["A4_LANDSCAPE","A4_PORTRAIT","LETTER_LANDSCAPE","LETTER_PORTRAIT"]).default("A4_LANDSCAPE"),fieldLayout:z.record(z.string(),z.any()).default({})}).parse(q.body);
  const db=makeServerClient(),id=crypto.randomUUID(),now=new Date().toISOString();
  const {data,error}=await db.from("InstitutionCertificateTemplate").insert({id,organizationId:access.organization.id,name:b.name,sourceType:b.sourceType,templateKey:b.templateKey,pageSize:b.pageSize,fieldLayout:b.fieldLayout,version:1,isDefault:false,status:"DRAFT",createdBy:q.user.id,updatedBy:q.user.id,createdAt:now,updatedAt:now}).select("id,name,sourceType,templateKey,pageSize,fieldLayout,version,isDefault,status,createdAt").single();
  if(error)throw error;await audit(q.supabase,q.user.id,"CERTIFICATE_TEMPLATE_CREATED","InstitutionCertificateTemplate",id,{organizationId:access.organization.id,sourceType:"VERITY_TEMPLATE",templateKey:b.templateKey});
@@ -1488,7 +1488,7 @@ app.post("/api/organization/certificate-design/templates",auth,roles("EMPLOYER")
 }));
 app.patch("/api/organization/certificate-design/templates/:id",auth,roles("EMPLOYER"),run(async(q,s)=>{
  const access=await certificateDesignInstitution(q);if(access.error)return s.status(access.status).json({error:access.error});
- const b=z.object({fieldLayout:z.record(z.any()),pageSize:z.enum(["A4_LANDSCAPE","A4_PORTRAIT","LETTER_LANDSCAPE","LETTER_PORTRAIT"]).optional()}).strict().parse(q.body);
+ const b=z.object({fieldLayout:z.record(z.string(),z.any()),pageSize:z.enum(["A4_LANDSCAPE","A4_PORTRAIT","LETTER_LANDSCAPE","LETTER_PORTRAIT"]).optional()}).strict().parse(q.body);
  let layout=b.fieldLayout;
  if(layout.fields&&!Object.keys(layout).some(k=>k!=="fields"))layout={};
  layout=validateFieldLayout(layout);
