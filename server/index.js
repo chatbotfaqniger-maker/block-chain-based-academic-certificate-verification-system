@@ -178,14 +178,62 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   const message=normalizeQuestion(body.message);
   if(!message)return res.status(400).json({error:"Enter a question to continue."});
   if(containsSensitiveCredential(message))return res.status(400).json({status:"sensitive_input_blocked",error:"For your protection, do not share passwords, API keys, access tokens, private keys or confidential records in VERITY AI. Remove that information and ask a general platform question instead."});
-  let role="VISITOR";
-  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
+  let role="VISITOR", workspaceClient=null, workspaceUser=null;
+  const accessToken=req.headers.authorization?.replace(/^Bearer\\s+/i,"");
   if(accessToken){
-    const client=makeClient(accessToken);
-    const {data,error}=await client.auth.getUser(accessToken);
+    workspaceClient=makeClient(accessToken);
+    const {data,error}=await workspaceClient.auth.getUser(accessToken);
     if(error||!data.user)return res.status(401).json({error:"Your session has expired. Please sign in again."});
-    const profile=await profileFor(client,data.user);
-    role=profile.role;
+    workspaceUser=await profileFor(workspaceClient,data.user);
+    role=workspaceUser.role;
+  }
+  // Workspace questions use fixed queries scoped to the verified session.
+  if(workspaceClient && /\\b(how many|count|total|number of|show me|summari[sz]e|overview|status of)\\b/i.test(message)
+    && /\\b(certificates?|credentials?|verifications?|access requests?|memberships?)\\b/i.test(message)){
+    const count=async(table,filters=[])=>{
+      let query=workspaceClient.from(table).select("id",{count:"exact",head:true});
+      for(const [field,value] of filters)query=query.eq(field,value);
+      const result=await query;if(result.error)throw result.error;return result.count||0;
+    };
+    let facts=[],scope="";
+    if(role==="GRADUATE"){
+      const [total,active,revoked,requests]=await Promise.all([
+        count("Certificate",[["graduateId",workspaceUser.id]]),
+        count("Certificate",[["graduateId",workspaceUser.id],["status","ACTIVE"]]),
+        count("Certificate",[["graduateId",workspaceUser.id],["status","REVOKED"]]),
+        count("CertificateAccessGrant",[["graduateId",workspaceUser.id]])
+      ]);
+      facts=[["Your credentials",total],["Active credentials",active],["Revoked credentials",revoked],["Access requests",requests]];
+      scope="your graduate account";
+    }else if(role==="EMPLOYER"){
+      const {data:org,error}=await workspaceClient.from("Organization").select("id,name,type,status").eq("ownerId",workspaceUser.id).maybeSingle();
+      if(error)throw error;
+      if(!org)return res.json({status:"needs_support",answer:"I could not find an organization workspace linked to your account. Please use the Issue Resolution Centre.",citations:[]});
+      const [verifications,requests]=await Promise.all([
+        count("Verification",[["organizationId",org.id]]),
+        count("CertificateAccessGrant",[["organizationId",org.id]])
+      ]);
+      facts=[["Verifications",verifications],["Access requests",requests]];
+      if(org.type==="INSTITUTION"){
+        const [credentials,active,revoked]=await Promise.all([
+          count("Certificate",[["organizationId",org.id]]),
+          count("Certificate",[["organizationId",org.id],["status","ACTIVE"]]),
+          count("Certificate",[["organizationId",org.id],["status","REVOKED"]])
+        ]);
+        facts.unshift(["Credentials issued",credentials],["Active credentials",active],["Revoked credentials",revoked]);
+      }
+      scope="your own "+(org.type==="INSTITUTION"?"institution":"employer")+" workspace";
+    }else if(role==="ADMIN"){
+      const [credentials,verifications,organizations]=await Promise.all([
+        count("Certificate"),count("Verification"),count("Organization")
+      ]);
+      facts=[["Platform credentials",credentials],["Platform verifications",verifications],["Organizations",organizations]];
+      scope="the VERITY platform";
+    }
+    if(facts.length){
+      const answer="Here is the current read-only overview for "+scope+":\\n"+facts.map(([label,value])=>"• "+label+": "+value.toLocaleString()).join("\\n")+"\\n\\nThese figures were retrieved from VERITY at "+new Date().toISOString()+".";
+      return res.json({status:"answered",answer,citations:[{id:"LIVE1",title:"Live workspace data",source:"VERITY authenticated database"}]});
+    }
   }
   verityAiKnowledgePromise ||= loadApprovedKnowledge(path.resolve(root,".."));
   const documents=await verityAiKnowledgePromise;
