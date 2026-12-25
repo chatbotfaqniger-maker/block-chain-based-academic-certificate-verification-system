@@ -168,6 +168,7 @@ async function auth(req,res,next) {
 }
 const aiChatLimiter=rateLimit({windowMs:900000,limit:12,standardHeaders:true,legacyHeaders:false});
 app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
+  try {
   if(!VERITY_AI_ENABLED)return res.status(503).json({status:"disabled",error:"VERITY AI is not enabled yet."});
   const body=z.object({message:z.string().trim().min(2).max(2000)}).parse(req.body||{});
   const message=normalizeQuestion(body.message);
@@ -199,6 +200,13 @@ app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
   });
   res.setHeader("Cache-Control","no-store");
   res.json({status:"answered",answer:result.answer,citations:result.citations});
+  } catch(error) {
+    console.error("VERITY AI request failed:",error?.name||"Error");
+    if(!res.headersSent)res.status(503).json({
+      status:"temporarily_unavailable",
+      error:"VERITY AI is temporarily unavailable. Please try again or use the Issue Resolution Centre."
+    });
+  }
 }));
 
 const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"Permission denied."});
