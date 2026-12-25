@@ -383,3 +383,11 @@ This extends the existing Notification Centre and browser-push subscription syst
 - **Important delivery semantics:** in-app writes are idempotent by notification ID. SMTP is an at-least-once external side effect; stable Message-ID helps trace/deduplicate but cannot guarantee exactly-once delivery if the SMTP provider accepts a message and the worker loses its acknowledgement.
 - **Still required before release:** run SQL migration tests against a production-shaped isolated PostgreSQL schema; add end-to-end API/consent/idempotency tests; validate retry/lease recovery and large-recipient batching; inspect campaign history aggregation; obtain explicit approval before applying migrations or enabling the worker. Scheduled campaign authoring is not implemented.
 - Worker flag: `ENABLE_VERITY_CAMPAIGN_WORKER=false` by default. No migration, live send, environment change, merge or deployment has occurred.
+
+
+### VERITY AI answer feedback foundation
+
+- Added optional helpful / not-helpful feedback on grounded assistant answers.
+- Feedback stores a one-way SHA-256 answer fingerprint, rating, optional reason, experience category, approved source path and timestamp; raw questions, answers and conversation transcripts are not persisted.
+- Visitor feedback is anonymous. Authenticated identity and experience are derived server-side. Database access is restricted to the service role.
+- Feedback is an evaluation signal only; it does not automatically publish knowledge, change retrieval behavior or train a model. Admin review and knowledge-management workflows remain future work.
