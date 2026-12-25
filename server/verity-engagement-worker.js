@@ -30,6 +30,7 @@ export function startVerityEngagementWorker({
       const status = outcome?.status === "SKIPPED" ? "SKIPPED" : "SENT";
       const { error } = await client.rpc("finish_verity_engagement_job", {
         p_job_id: job.id,
+        p_claim_token: job.claimToken,
         p_status: status,
         p_error: outcome?.reason ? String(outcome.reason).slice(0, 1000) : null
       });
@@ -37,6 +38,7 @@ export function startVerityEngagementWorker({
     } catch (error) {
       const { error: finishError } = await client.rpc("finish_verity_engagement_job", {
         p_job_id: job.id,
+        p_claim_token: job.claimToken,
         p_status: "FAILED",
         p_error: String(error?.message || error).slice(0, 1000)
       });
