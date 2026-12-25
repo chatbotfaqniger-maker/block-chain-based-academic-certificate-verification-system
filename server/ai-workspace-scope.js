@@ -1,14 +1,13 @@
-import { hasStaffPermission } from "./staff-permissions.js";
-
 /**
- * Return only institution IDs for which the signed-in user has an active,
- * structurally valid certificates:read assignment. The caller must still
- * resolve these IDs against approved institution records before querying data.
+ * Normalize only approved institution rows returned by the authenticated
+ * Organization query. That query is protected by VERITY's Organization RLS
+ * policy, which exposes institution rows to staff only when certificates:read
+ * is actively granted. Certificate queries remain independently RLS-filtered.
  */
-export function staffAnalyticsOrganizationIds(staffRows = []) {
-  const ids = (Array.isArray(staffRows) ? staffRows : [])
-    .filter(row => hasStaffPermission(row, "certificates:read"))
-    .map(row => typeof row.organizationId === "string" ? row.organizationId.trim() : "")
-    .filter(Boolean);
-  return [...new Set(ids)];
+export function staffAnalyticsOrganizationIds(organizations = []) {
+  if (!Array.isArray(organizations)) return [];
+  return [...new Set(organizations
+    .filter(row => row && row.status === "APPROVED" && row.type === "INSTITUTION")
+    .map(row => typeof row.id === "string" ? row.id.trim() : "")
+    .filter(Boolean))];
 }
