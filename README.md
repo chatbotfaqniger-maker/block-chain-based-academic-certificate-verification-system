@@ -247,3 +247,79 @@ The read-only production catalog baseline (metadata only; not a restore or boots
 Historical migration-source provenance across earlier feature branches is recorded in [`docs/production-migration-source-recovery-2026-11-25.json`](docs/production-migration-source-recovery-2026-11-25.json). It identifies available source variants and their Git blob hashes; it does not establish that missing production migrations have been recovered or authorize migration replay.
 
 The clean-database recovery gate and required evidence are documented in [`docs/VERITY-CLEAN-BOOTSTRAP-RECOVERY-RUNBOOK.md`](docs/VERITY-CLEAN-BOOTSTRAP-RECOVERY-RUNBOOK.md). The current decision is **NOT READY**: the historical migration source set is incomplete, and no production migration, merge or deployment is authorized by the runbook.
+
+## VERITY AI — locked product plan
+
+VERITY AI is a role-aware assistance and workflow-intelligence capability, not merely a question-and-answer chatbot. Its approved product direction has three experiences: Visitor Assistant, Authenticated Workspace Assistant and VERITY Admin Copilot. They may share model/provider infrastructure, but each must have separate authorization, retrieval scope, data access and interface capabilities.
+
+### 1. Visitor Assistant
+- Welcome unauthenticated visitors and explain VERITY, its public policies, registration journeys and public credential-verification process.
+- Use only published public knowledge. Never reveal private account, organization, graduate, certificate, support or operational data.
+- Guide visitors to the correct registration, sign-in or existing support route.
+
+### 2. Authenticated Workspace Assistant — personal and organization-owned intelligence
+The Authenticated Workspace Assistant must do more than explain how to use VERITY. It should help each signed-in user understand, analyse and manage the work and data that the user is already authorized to access. This is a core product requirement.
+
+- Resolve the user's canonical role, active organization memberships, approved capabilities and data scope on the server. Never trust role, organization, ownership or permission claims supplied by the browser or inferred by the model.
+- Analyse only that user's own records and the records of their organization that their current permissions allow them to access. Enforce tenant isolation and existing Row Level Security at every data/API boundary.
+- Provide role-specific dashboards, summaries, trends, comparisons, workload analytics, forecasts where evidence supports them, anomaly/risk signals, pending-work reminders and actionable recommendations.
+- Generate downloadable or shareable reports, explain metrics in plain language, answer questions about the user's permitted data, and help prioritize and coordinate routine workflows.
+- Proactively surface important changes and exceptions instead of waiting for the user to ask. Reports must identify their time range, source, freshness, evidence and limitations. Distinguish facts from estimates, model inferences and recommendations.
+- Let users ask natural-language questions about their workspace, request analysis by date/status/category and drill down to the underlying authorized records. Do not fabricate missing data or silently broaden a query's scope.
+- Prepare drafts, checklists, summaries and proposed workflow actions. Where an action is eligible for AI-assisted execution, show the exact change and obtain explicit authenticated approval from a user who already has authority. Re-check permissions and current state on the server before execution and record the outcome in the audit trail.
+- AI must not grant permissions, bypass approval queues, alter issued credentials, access another tenant, or make high-impact decisions on a user's behalf.
+
+Role-specific intelligence should include, at minimum:
+
+**Graduate**
+- Personal credential portfolio and status summaries; issued, pending, revoked or unavailable credential explanations.
+- Sharing and consent history, expiring grants, verification activity visible to that graduate, and reminders about actions the graduate can take.
+- Help organizing credentials, preparing a share package and understanding verification results without exposing another graduate's data.
+
+**Institution / issuer owner**
+- Institution-scoped student roster and activation analytics; registration and activation progress; unresolved identity claims; import batch status and validation summaries.
+- Certificate issuance volumes, campaign progress, failures, duplicates, pending approvals, template usage and credential lifecycle summaries.
+- Workload prioritization, exception reports, operational trends and recommendations for improving student onboarding and issuance processes.
+- Staff activity and permissions summaries only where the institution owner is authorized to see them.
+
+**Institution staff / ICT**
+- Only assigned institution and explicitly granted operational scope.
+- Roster-import validation, activation progress, registration disputes and assigned tasks where the staff member has permission.
+- No access to owner-only approvals, unrelated student records or certificate issuance/revocation capabilities unless separately granted.
+
+**Employer / verifier organization**
+- Organization-scoped verification activity, request outcomes, graduate-consent status, expiring access and pending verification tasks.
+- Trends and workload summaries for the organization's own verification activity, with clear explanations of what public verification can show versus what requires graduate consent.
+- No access to private issuer rosters, another employer's activity or original graduate documents without a valid consent grant and existing authorization.
+
+The exact analytics available to each role must follow the live schema and implemented permissions. A capability that is not implemented or not granted must be described as unavailable, not simulated.
+
+### 3. VERITY Admin Copilot
+- Serve verified VERITY system administrators only.
+- Provide authorized platform-wide operational briefings, service and workflow health summaries, approval queues, support trends, audit summaries and evidence-backed anomaly signals.
+- Help investigate issues, prepare communications and propose operational improvements using purpose-limited, authorized data.
+- Keep privileged operations behind existing formal workflows and explicit approval. The model itself must never execute arbitrary SQL, change roles, approve organizations, issue/revoke certificates or alter audit evidence.
+
+### Proactive intelligence and supervised action
+VERITY AI must be able to identify noteworthy events and patterns, prepare role-appropriate reports, recommend next steps and—only where explicitly allowlisted—prepare actions for human approval.
+
+The controlled lifecycle is: **observe → analyse → report → recommend → preview exact action → obtain authorized approval → re-check permissions and preconditions → execute through a deterministic server handler → verify → audit and notify**.
+
+- Read-only monitoring and reporting must use dedicated, least-privilege integrations; never unrestricted model access to the database.
+- User and organization reports must remain within the recipient's authorized data scope. Platform-wide reports go only to authorized VERITY administrators.
+- Approval is tied to the exact action, target, payload/version and expiry. Any material change invalidates the approval.
+- Low-risk drafts may be edited and accepted by the user. Reversible changes require explicit preview and confirmation. High-impact actions—including organization approval, role/capability changes, certificate issuance/revocation, account suspension, security settings and bulk operations—remain within formal human-controlled workflows and may require a second approver.
+- AI findings are advisory signals, not automatic accusations or confirmed incidents. Rejected, expired or unauthorized proposals never execute.
+- Preserve auditable evidence of proposer, approver, target, action, before/after references, timestamps and result. Never let AI rewrite or delete audit evidence.
+
+### Data, privacy and learning boundaries
+- The assistant may analyse authorized workspace data to serve that workspace, but private records, certificates, rosters, support attachments, secrets and conversations must not be copied into the public knowledge corpus.
+- Do not use private workspace data or raw conversations to train/fine-tune a shared model by default. Use approved retrieval and scoped analysis; any future model-training use requires a separate, explicit privacy and governance review.
+- Keep provider secrets server-side. Apply rate limits, budgets, timeouts, retention controls, redaction, citation/evidence requirements and evaluation.
+- Feedback can inform a human-reviewed knowledge/evaluation process; it must not silently change production policy or model permissions.
+- If data is missing, stale, inconsistent or outside the user's permissions, say so clearly and fail closed.
+
+### Delivery and release status
+This section records the locked product direction; it does not claim every capability is already implemented. Deliver in safe stages: (1) role/scope enforcement and visitor/workspace/admin experience separation; (2) read-only, tenant-scoped analytics and evidence-backed reports; (3) proactive notification and findings inbox; (4) human-approved, allowlisted workflow actions; (5) advanced analytics, forecasting and evaluation. Build against the actual database schema and existing workflows, with automated isolation and authorization tests at each stage.
+
+The AI feature must remain disabled until its provider, secrets, data integrations, privacy controls, costs and release are explicitly reviewed and approved. Do not apply production database changes, alter production configuration, deploy or merge solely because this plan is documented. The detailed design and implementation boundaries are maintained in [VERITY AI Assistant Architecture](docs/VERITY-AI-ASSISTANT-ARCHITECTURE.md).
