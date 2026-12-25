@@ -615,3 +615,41 @@ button:hover:not(:disabled),.btn-outline:hover:not(:disabled){transform:translat
 
 /* Persistent private roster draft controls */
 .roster-saved-drafts{border:1px solid #dce8e8;background:#f8fbfb;border-radius:10px;padding:13px;margin:12px 0}.roster-saved-drafts>div:first-child{display:grid;gap:4px;margin-bottom:9px}.roster-saved-drafts b{font-size:12px;color:#24424a}.roster-saved-drafts small{font-size:10px;color:#71838b;line-height:1.45}.roster-saved-drafts article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #e5eeee}.roster-saved-drafts article>div:first-child{display:grid;gap:4px;min-width:0}.roster-saved-drafts article b{overflow-wrap:anywhere}.roster-saved-drafts .row-actions{display:flex;gap:6px;flex-shrink:0}.roster-saved-drafts button{font-size:10px;padding:7px 9px}.roster-saved-drafts .danger{color:#a4473d;border-color:#edc8c2}@media(max-width:600px){.roster-saved-drafts article{align-items:flex-start;flex-direction:column}.roster-saved-drafts .row-actions{width:100%}}
+
+
+/* VERITY AI floating assistant */
+.verity-ai{position:fixed;right:24px;bottom:24px;z-index:1200;font-family:inherit}
+.verity-ai-launch{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;padding:0 19px;border:1px solid #0d827e;border-radius:999px;background:#092b3c;color:#fff;font-weight:700;box-shadow:0 12px 34px rgba(5,35,52,.25);cursor:pointer}
+.verity-ai-launch:hover{background:#0b3b4c;transform:translateY(-1px)}
+.verity-ai-panel{position:absolute;right:0;bottom:64px;width:min(390px,calc(100vw - 28px));height:min(590px,calc(100dvh - 115px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #dbe5e9;border-radius:20px;background:#fff;color:#183342;box-shadow:0 22px 70px rgba(7,34,48,.24)}
+.verity-ai-header{display:flex;align-items:center;justify-content:space-between;padding:16px 17px;background:#092b3c;color:#fff}
+.verity-ai-brand{display:flex;align-items:center;gap:10px}
+.verity-ai-brand>span{width:36px;height:36px;display:grid;place-items:center;border-radius:11px;background:#0e7775;color:#fff}
+.verity-ai-brand b,.verity-ai-brand small{display:block}
+.verity-ai-brand b{font-size:13px;letter-spacing:.08em}
+.verity-ai-brand small{margin-top:3px;color:#c5d8df;font-size:11px}
+.verity-ai-close{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:#fff;cursor:pointer}
+.verity-ai-close:hover{background:rgba(255,255,255,.12)}
+.verity-ai-thread{flex:1;min-height:0;overflow-y:auto;padding:16px;background:#f5f8f9}
+.verity-ai-welcome{padding:8px 2px 12px}
+.verity-ai-welcome>span{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#e1f1ef;color:#087c78}
+.verity-ai-welcome h3{margin:13px 0 6px;color:#102f40;font-size:20px}
+.verity-ai-welcome p{margin:0;color:#627783;font-size:13px;line-height:1.55}
+.verity-ai-suggestions{display:grid;gap:8px;margin-top:17px}
+.verity-ai-suggestions button{text-align:left;padding:10px 12px;border:1px solid #d7e4e8;border-radius:11px;background:#fff;color:#234452;font-size:12px;line-height:1.4;cursor:pointer}
+.verity-ai-suggestions button:hover{border-color:#0c8a85;background:#f2fbfa}
+.verity-ai-message{max-width:92%;margin:11px 0;padding:11px 13px;border-radius:14px;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.verity-ai-message.user{margin-left:auto;border-bottom-right-radius:4px;background:#0c7774;color:#fff}
+.verity-ai-message.assistant{margin-right:auto;border:1px solid #e0e9ec;border-bottom-left-radius:4px;background:#fff;color:#294653}
+.verity-ai-message.pending{color:#6b7f88;font-style:italic}
+.verity-ai-citations{display:grid;gap:5px;margin-top:10px;padding-top:8px;border-top:1px solid #e6edef}
+.verity-ai-citations small{color:#087c78;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+.verity-ai-citations span{color:#607580;font-size:11px}
+.verity-ai-error{margin:0;padding:8px 15px;background:#fff2f0;color:#a53a31;font-size:12px}
+.verity-ai-compose{display:flex;gap:8px;padding:12px;border-top:1px solid #e6edef;background:#fff}
+.verity-ai-compose input{flex:1;min-width:0;height:42px;padding:0 12px;border:1px solid #d8e3e7;border-radius:11px;outline:none;font:inherit;font-size:13px}
+.verity-ai-compose input:focus{border-color:#0c8a85;box-shadow:0 0 0 3px rgba(12,138,133,.1)}
+.verity-ai-compose button{width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:11px;background:#0b7774;color:#fff;cursor:pointer}
+.verity-ai-compose button:disabled{opacity:.45;cursor:not-allowed}
+.verity-ai-disclaimer{margin:0;padding:0 13px 11px;background:#fff;color:#788992;text-align:center;font-size:10px;line-height:1.4}
+@media(max-width:600px){.verity-ai{right:14px;bottom:14px}.verity-ai-panel{right:-2px;bottom:62px;width:calc(100vw - 24px);height:min(580px,calc(100dvh - 95px));border-radius:17px}.verity-ai-launch{min-height:46px;padding:0 15px}}
