@@ -13,6 +13,7 @@ import { createVerityMarketingMp4 } from "./marketing-video.js";
 import { connectChain, chainStatus, issueOnChain, revokeOnChain, verifyOnChain } from "./chain.js";
 import { STAFF_PERMISSIONS, isValidStaffPermissions, hasStaffPermission } from "./staff-permissions.js";
 import { staffAnalyticsOrganizationIds } from "./ai-workspace-scope.js";
+import { buildAdminCopilotAlerts } from "./admin-copilot.js";
 import { isCertificateAccessActive } from "./certificate-access.js";
 import { parseRosterCsv } from "./student-roster.js";
 import { createVerificationRateLimiter } from "./rate-limits.js";
@@ -324,6 +325,65 @@ app.post("/api/ai/feedback",aiChatLimiter,run(async(req,res)=>{
 }));
 
 const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"Permission denied."});
+
+// Dedicated, read-only Admin Copilot endpoints. All data comes from fixed
+// queries under the verified ADMIN session; no model-generated SQL or writes.
+app.get("/api/admin/copilot/briefing",auth,roles("ADMIN"),run(async(req,res)=>{
+  const db=req.supabase;
+  const collectedAt=new Date();
+  const since=new Date(collectedAt.getTime()-7*24*60*60*1000).toISOString();
+  const count=async(table,filters=[])=>{
+    let query=db.from(table).select("id",{count:"exact",head:true});
+    for(const [field,value] of filters)query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const [organizations,pendingInstitutions,approvedInstitutions,credentials,activeCredentials,revokedCredentials,verificationsLast7Days]=await Promise.all([
+    count("Organization"),
+    count("Organization",[["type","INSTITUTION"],["status","PENDING"]]),
+    count("Organization",[["type","INSTITUTION"],["status","APPROVED"]]),
+    count("Certificate"),
+    count("Certificate",[["status","ACTIVE"]]),
+    count("Certificate",[["status","REVOKED"]]),
+    (async()=>{
+      const result=await db.from("Verification").select("id",{count:"exact",head:true}).gte("createdAt",since);
+      if(result.error)throw result.error;
+      return result.count||0;
+    })()
+  ]);
+  const metrics=[
+    {key:"organizations_total",label:"Organizations",value:organizations,sourceTable:"Organization",filters:[]},
+    {key:"institutions_pending",label:"Institutions awaiting review",value:pendingInstitutions,sourceTable:"Organization",filters:{type:"INSTITUTION",status:"PENDING"}},
+    {key:"institutions_approved",label:"Approved institutions",value:approvedInstitutions,sourceTable:"Organization",filters:{type:"INSTITUTION",status:"APPROVED"}},
+    {key:"credentials_total",label:"Credentials",value:credentials,sourceTable:"Certificate",filters:[]},
+    {key:"credentials_active",label:"Active credentials",value:activeCredentials,sourceTable:"Certificate",filters:{status:"ACTIVE"}},
+    {key:"credentials_revoked",label:"Revoked credentials",value:revokedCredentials,sourceTable:"Certificate",filters:{status:"REVOKED"}},
+    {key:"verifications_7d",label:"Verifications in the last 7 days",value:verificationsLast7Days,sourceTable:"Verification",filters:{createdAtGte:since}}
+  ];
+  res.setHeader("Cache-Control","no-store");
+  res.json({status:"ok",scope:"platform",readOnly:true,collectedAt:collectedAt.toISOString(),window:{from:since,to:collectedAt.toISOString()},metrics});
+}));
+
+app.get("/api/admin/copilot/alerts",auth,roles("ADMIN"),run(async(req,res)=>{
+  const db=req.supabase;
+  const observedAt=new Date();
+  const staleBefore=new Date(observedAt.getTime()-7*24*60*60*1000).toISOString();
+  const [pendingResult,failedResult]=await Promise.all([
+    db.from("Organization").select("id,createdAt").eq("type","INSTITUTION").eq("status","PENDING").lt("createdAt",staleBefore).order("createdAt",{ascending:true}).limit(50),
+    db.from("NotificationCampaignRecipient").select("id,campaignId,channel,attempts,createdAt").eq("status","FAILED").gte("attempts",5).order("createdAt",{ascending:true}).limit(50)
+  ]);
+  if(pendingResult.error)throw pendingResult.error;
+  if(failedResult.error)throw failedResult.error;
+  const alerts=buildAdminCopilotAlerts({
+    pendingOrganizations:pendingResult.data||[],
+    exhaustedRecipients:failedResult.data||[],
+    observedAt
+  });
+  res.setHeader("Cache-Control","no-store");
+  res.json({status:"ok",scope:"platform",readOnly:true,advisoryOnly:true,observedAt:observedAt.toISOString(),alerts});
+}));
+
 
 const ORGANIZATION_CAPABILITIES=["ISSUE_CREDENTIALS","VERIFY_CREDENTIALS"];
 async function hasApprovedOrganizationCapability(client,organizationId,capability) {
