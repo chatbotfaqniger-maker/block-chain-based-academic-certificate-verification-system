@@ -156,6 +156,17 @@ The product must present three clearly separated experiences. These are product 
 - Help users navigate the product and explain errors without exposing another user's records.
 - Do not assume every authenticated user is an administrator or has issuer/verifier permissions. Never accept role, organization ID, approval state or capability claims from the browser as authority.
 
+- **Workspace intelligence is a first-class requirement:** go beyond product guidance and help each user analyse and manage their own authorized workspace data. Provide role-specific dashboards, summaries, trends, comparisons, evidence-backed anomaly signals, pending-work reminders, workload prioritization and recommendations.
+- Support natural-language analytics over permitted records, with filters/drill-downs, clear date ranges, source/freshness metadata and links or references to the underlying records. Generate useful reports and drafts. Never invent missing metrics or silently widen data scope.
+- Proactively notify the user about relevant changes, deadlines, exceptions and workflow bottlenecks. Distinguish observed facts, calculated metrics, estimates, model inferences and recommendations.
+- Graduate analytics: personal credential portfolio/status, consent and sharing history, expiring grants and verification activity visible to that graduate.
+- Institution owner analytics: own institution's roster/activation progress, import validation and batch status, certificate issuance/campaign progress, failures, pending work, lifecycle summaries and authorized staff activity.
+- Institution staff/ICT analytics: only assigned institution records and explicitly granted roster/activation tasks; no owner-only approvals or unrelated records.
+- Employer/verifier analytics: own organization's verification activity, request outcomes, consent states, expiring access and pending verification tasks; no private issuer roster or another verifier's activity.
+- Analytics must be generated from actual implemented schema, event sources and permissions. If a data source or capability is unavailable, disclose that limitation rather than simulating results.
+- The assistant may prepare drafts and propose allowlisted workflow actions. Execution requires exact-action preview, explicit approval from a user who already has authority, server-side permission/precondition re-checks, deterministic handlers and audit evidence. It cannot grant permissions or bypass existing workflows.
+- Workspace data may be analysed for the authorized workspace task but must not be copied into the public knowledge corpus or used to train a shared model by default. Keep tenant isolation and RLS enforced at every data/API boundary.
+
 ### C. Admin Copilot
 
 **Audience:** verified VERITY system administrators only. This is a distinct administrative workspace, not a public feature or a mode that a user can activate by asking the model.
