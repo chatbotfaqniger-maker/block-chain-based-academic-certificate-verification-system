@@ -17,6 +17,7 @@ import { parseRosterCsv } from "./student-roster.js";
 import { createVerificationRateLimiter } from "./rate-limits.js";
 import { startStudentImportWorker } from "./student-import-worker.js";
 import { startBulkCertificateWorker } from "./bulk-certificate-worker.js";
+import { createClamDScanner, startCertificateScanWorker } from "./certificate-scan-worker.js";
 import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
 
@@ -29,6 +30,7 @@ const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const SUPABASE_SERVER_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
 const STUDENT_IMPORT_WORKER_ENABLED = process.env.ENABLE_STUDENT_IMPORT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const BULK_CERTIFICATE_WORKER_ENABLED = process.env.ENABLE_BULK_CERTIFICATE_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
+const CERTIFICATE_SCAN_WORKER_ENABLED = process.env.ENABLE_CERTIFICATE_SCAN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.CLAMD_HOST);
 const makeClient = (accessToken) => {
   if (!configured) throw new Error("Supabase is not configured. Add the Project URL and Publishable Key.");
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -2219,6 +2221,7 @@ app.use(express.static(path.resolve(root,"../dist")));
 app.get("*",(_q,s)=>s.sendFile(path.resolve(root,"../dist/index.html")));
 let stopStudentImportWorker=null;
 let stopBulkCertificateWorker=null;
+let stopCertificateScanWorker=null;
 async function start(){
   if(!configured) throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   const chain=await connectChain();
@@ -2250,11 +2253,24 @@ async function start(){
   }else{
     console.log("Bulk certificate issuance worker: disabled; set ENABLE_BULK_CERTIFICATE_WORKER=true and a server-only Supabase service key after the queue migration is deployed.");
   }
+  if(CERTIFICATE_SCAN_WORKER_ENABLED){
+    const workerClient=makeServerClient();
+    const scanner=createClamDScanner({
+      host:process.env.CLAMD_HOST,
+      port:Number(process.env.CLAMD_PORT||3310),
+      timeoutMs:Number(process.env.CLAMD_TIMEOUT_MS||60000)
+    });
+    stopCertificateScanWorker=startCertificateScanWorker({client:workerClient,scanner});
+    console.log("Certificate malware scanner: enabled (ClamAV worker; private TCP endpoint; SHA-256 verified before scan).");
+  }else{
+    console.log("Certificate malware scanner: disabled; requires ENABLE_CERTIFICATE_SCAN_WORKER=true, CLAMD_HOST on a private network, and a server-only Supabase service key.");
+  }
   const server=app.listen(PORT,"0.0.0.0",()=>console.log(`Verity listening on ${PORT}`));
   const shutdown=async signal=>{
     console.log(`Received ${signal}; stopping VERITY workers and HTTP server.`);
     try{await stopStudentImportWorker?.();}catch(error){console.error("Student import worker shutdown failed:",error);}
     try{await stopBulkCertificateWorker?.();}catch(error){console.error("Bulk certificate worker shutdown failed:",error);}
+    try{await stopCertificateScanWorker?.();}catch(error){console.error("Certificate scanner worker shutdown failed:",error);}
     server.close(()=>process.exit(0));
   };
   process.once("SIGTERM",()=>shutdown("SIGTERM"));
