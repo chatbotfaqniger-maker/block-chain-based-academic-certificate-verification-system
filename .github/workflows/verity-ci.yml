@@ -7,10 +7,7 @@ on:
   push:
     branches: [main, feature/verity-cinematic-showcase-guides, feature/verity-durable-bulk-certificate-issuance, feature/verity-ledger-security-hardening, feature/large-issuance-campaigns, feat/immutable-credentials-and-owner-approved-roster, feat/certificate-pdf-rendering-engine, feat/complete-certificate-lifecycle]
 
-# Keep only the newest CI run for a pull request/ref active in the queue.
-concurrency:
-  group: verity-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+# Do not cancel a VERITY CI run merely because a newer request is waiting.
 
 permissions:
   contents: read
