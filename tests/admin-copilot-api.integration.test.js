@@ -71,9 +71,9 @@ const supabaseMock = createServer(async (req, res) => {
   }
 
   if (url.pathname === "/rest/v1/NotificationCampaign" && req.method === "GET") {
-    const key = url.searchParams.get("idempotencyKey")?.replace(/^eq\\./, "");
+    const key = url.searchParams.get("idempotencyKey")?.replace(/^eq\./, "");
     if (key) {
-      const createdBy = url.searchParams.get("createdBy")?.replace(/^eq\\./, "");
+      const createdBy = url.searchParams.get("createdBy")?.replace(/^eq\./, "");
       const existing = campaigns.find(row => row.idempotencyKey === key && row.createdBy === createdBy) || null;
       res.writeHead(200);
       return res.end(JSON.stringify(existing));
