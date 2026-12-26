@@ -99,6 +99,16 @@ after(async () => {
   await new Promise(resolve => supabaseMock.close(resolve));
 });
 
+
+test("Admin campaign destinations stay inside the VERITY application origin", () => {
+  assert.equal(isSafeCampaignPath("/campaigns/overview?tab=recent"), true);
+  assert.equal(isSafeCampaignPath("/"), true);
+  assert.equal(isSafeCampaignPath("//external.example/path"), false);
+  assert.equal(isSafeCampaignPath("/\\\\external.example/path"), false);
+  assert.equal(isSafeCampaignPath("/%5cexternal.example/path"), false);
+  assert.equal(isSafeCampaignPath("https://external.example/path"), false);
+});
+
 test("Admin Copilot rejects requests without an authenticated session", async () => {
   const response = await fetch(`${apiBase}/api/admin/copilot/briefing`);
   assert.equal(response.status, 401);
