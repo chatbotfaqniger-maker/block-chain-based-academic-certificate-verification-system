@@ -191,3 +191,21 @@ This HTTP fixture verifies that application logic respects the institution rows 
 The engagement reminder queue uses a unique claim token per processing lease. A worker may finish, skip or fail a reminder only while it still owns that exact token. Reclaiming a stale job rotates the token; recording new user activity invalidates any in-flight token. This prevents an expired worker from completing a job that has already been reclaimed by another worker.
 
 The worker contract tests assert that the claimed token is forwarded for success, skip and failure outcomes. A separate PostgreSQL 16 contract applies the real migration and verifies that stale leases are rotated, old tokens cannot finish reclaimed jobs, current tokens can finish, and new activity invalidates an in-flight token. The CI job is named `engagement-lease-postgres`; its result must be green before release.
+
+
+## 14. Admin campaign API and durable queue regression contract
+
+The isolated HTTP fixture exercises the actual Express campaign endpoints with synthetic Supabase Auth and Data API responses:
+
+- Unauthenticated campaign creation returns HTTP 401.
+- A verified non-admin account receives HTTP 403 before campaign creation.
+- Preview counts are derived from marketing opt-in and channel preferences; opted-out users and disabled in-app channels are excluded.
+- In-app campaign creation queues only eligible recipients and does not synchronously deliver a notification.
+- Repeating a request with the same `Idempotency-Key` returns the existing campaign and does not insert another campaign or duplicate recipient rows.
+- Email campaign creation fails closed when server-side SMTP configuration is absent.
+- Campaign history returns the persisted queue record.
+- Unsafe external, protocol-relative, raw-backslash and encoded-backslash destination paths are rejected.
+
+The PostgreSQL 16 campaign queue contract applies the real durable campaign queue migration to disposable synthetic schema fixtures. It verifies service-role-only execution grants, claim-token rotation after lease expiry, rejection of a stale token, successful completion by the current lease owner, aggregate campaign status/count updates, retry backoff and prevention of early retry claims.
+
+These tests are CI-only contracts. They do not prove live SMTP delivery, exactly-once email semantics, large-audience partial-insert recovery, or worker-side consent changes during an in-flight dispatch. Those remain separate release gates. No production migration, worker activation or live campaign is authorized by this test specification.
