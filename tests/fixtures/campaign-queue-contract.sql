@@ -1,4 +1,4 @@
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 -- Disposable PostgreSQL contract for the durable VERITY Admin campaign queue.
 -- Uses synthetic rows only; never points at Supabase production.
 
