@@ -2480,6 +2480,12 @@ const adminCampaignInput=z.object({
  url:z.string().trim().max(500).default("/"),
  channels:z.array(z.enum(["IN_APP","EMAIL"])).min(1).max(2)
 }).refine(v=>new Set(v.channels).size===v.channels.length,{message:"Choose each delivery channel only once."});
+export function isSafeCampaignPath(value){
+ const path=typeof value==="string"&&value?value:"/";
+ if(!path.startsWith("/")||path.startsWith("//")||path.includes("\\")||/%5c/i.test(path))return false;
+ try{return new URL(path,"https://verity.invalid").origin==="https://verity.invalid";}
+ catch{return false;}
+}
 app.get("/api/admin/campaigns/preview",auth,roles("ADMIN"),run(async(q,s)=>{
  if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign preview requires the server-only Supabase key."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -2499,10 +2505,7 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  const b=adminCampaignInput.parse(q.body);
  const idempotencyKey=String(q.get("Idempotency-Key")||"").trim();
  if(idempotencyKey.length<8||idempotencyKey.length>128)return s.status(400).json({error:"A unique Idempotency-Key header (8–128 characters) is required."});
- const campaignPath=b.url||"/";
- let parsedCampaignPath;
- try{parsedCampaignPath=new URL(campaignPath,"https://verity.invalid");}catch{}
- if(!campaignPath.startsWith("/")||campaignPath.startsWith("//")||campaignPath.includes("\\")||/%5c/i.test(campaignPath)||parsedCampaignPath?.origin!=="https://verity.invalid")return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
+ if(!isSafeCampaignPath(b.url))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
  if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
