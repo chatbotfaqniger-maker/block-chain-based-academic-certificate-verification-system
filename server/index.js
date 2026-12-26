@@ -12,6 +12,8 @@ import { z } from "zod";
 import { createVerityMarketingMp4 } from "./marketing-video.js";
 import { connectChain, chainStatus, issueOnChain, revokeOnChain, verifyOnChain } from "./chain.js";
 import { STAFF_PERMISSIONS, isValidStaffPermissions, hasStaffPermission } from "./staff-permissions.js";
+import { staffAnalyticsOrganizationIds } from "./ai-workspace-scope.js";
+import { buildAdminCopilotAlerts, buildAdminCopilotBriefing } from "./admin-copilot.js";
 import { isCertificateAccessActive } from "./certificate-access.js";
 import { parseRosterCsv } from "./student-roster.js";
 import { createVerificationRateLimiter } from "./rate-limits.js";
@@ -20,6 +22,9 @@ import { startBulkCertificateWorker } from "./bulk-certificate-worker.js";
 import { createClamDScanner, startCertificateScanWorker } from "./certificate-scan-worker.js";
 import { createBulkCertificateProcessor } from "./bulk-certificate-service.js";
 import { renderCertificateDocument, renderCertificatePreview, validateFieldLayout } from "./certificate-renderer.js";
+import { loadApprovedKnowledge, normalizeQuestion, containsSensitiveCredential, retrieveKnowledge, generateGroundedAnswer } from "./ai-assistant.js";
+import { startVerityEngagementWorker } from "./verity-engagement-worker.js";
+import { startVerityCampaignWorker } from "./verity-campaign-worker.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -27,10 +32,14 @@ const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const configured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+const VERITY_AI_ENABLED = process.env.VERITY_AI_ENABLED === "true";
+let verityAiKnowledgePromise;
 const SUPABASE_SERVER_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
 const STUDENT_IMPORT_WORKER_ENABLED = process.env.ENABLE_STUDENT_IMPORT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const BULK_CERTIFICATE_WORKER_ENABLED = process.env.ENABLE_BULK_CERTIFICATE_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const CERTIFICATE_SCAN_WORKER_ENABLED = process.env.ENABLE_CERTIFICATE_SCAN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.CLAMD_HOST);
+const VERITY_ENGAGEMENT_WORKER_ENABLED = process.env.ENABLE_VERITY_ENGAGEMENT_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY && process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+const VERITY_CAMPAIGN_WORKER_ENABLED = process.env.ENABLE_VERITY_CAMPAIGN_WORKER === "true" && Boolean(SUPABASE_SERVER_KEY);
 const makeClient = (accessToken) => {
   if (!configured) throw new Error("Supabase is not configured. Add the Project URL and Publishable Key.");
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -138,7 +147,7 @@ const corsOrigins=[...new Set([
 app.use(cors({
   origin:corsOrigins.length?corsOrigins:false,
   credentials:true,
-  allowedHeaders:["Authorization","Content-Type","X-File-Name"],
+  allowedHeaders:["Authorization","Content-Type","X-File-Name","Idempotency-Key"],
   methods:["GET","POST","PUT","PATCH","DELETE","OPTIONS"]
 }));
 app.use(express.json({limit:"1mb"}));
@@ -163,7 +172,221 @@ async function auth(req,res,next) {
     next();
   } catch(e) { res.status(401).json({error:e.message||"Authentication failed."}); }
 }
+const aiChatLimiter=rateLimit({windowMs:900000,limit:12,standardHeaders:true,legacyHeaders:false});
+const adminCopilotLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:true,legacyHeaders:false});
+app.post("/api/ai/chat",aiChatLimiter,run(async(req,res)=>{
+  try {
+  if(!VERITY_AI_ENABLED)return res.status(503).json({status:"disabled",error:"VERITY AI is not enabled yet."});
+  const body=z.object({message:z.string().trim().min(2).max(2000)}).parse(req.body||{});
+  const message=normalizeQuestion(body.message);
+  if(!message)return res.status(400).json({error:"Enter a question to continue."});
+  if(containsSensitiveCredential(message))return res.status(400).json({status:"sensitive_input_blocked",error:"For your protection, do not share passwords, API keys, access tokens, private keys or confidential records in VERITY AI. Remove that information and ask a general platform question instead."});
+  let role="VISITOR", workspaceClient=null, workspaceUser=null;
+  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
+  if(accessToken){
+    workspaceClient=makeClient(accessToken);
+    const {data,error}=await workspaceClient.auth.getUser(accessToken);
+    if(error||!data.user)return res.status(401).json({error:"Your session has expired. Please sign in again."});
+    workspaceUser=await profileFor(workspaceClient,data.user);
+    role=workspaceUser.role;
+  }
+  // Workspace questions use fixed queries scoped to the verified session.
+  if(workspaceClient && /\b(how many|count|total|number of|show me|summari[sz]e|overview|status of)\b/i.test(message)
+    && /\b(certificates?|credentials?|verifications?|access requests?|memberships?)\b/i.test(message)){
+    const count=async(table,filters=[])=>{
+      let query=workspaceClient.from(table).select("id",{count:"exact",head:true});
+      for(const [field,value] of filters)query=query.eq(field,value);
+      const result=await query;if(result.error)throw result.error;return result.count||0;
+    };
+    let facts=[],scope="";
+    if(role==="GRADUATE"){
+      const [total,active,revoked,requests]=await Promise.all([
+        count("Certificate",[["graduateId",workspaceUser.id]]),
+        count("Certificate",[["graduateId",workspaceUser.id],["status","ACTIVE"]]),
+        count("Certificate",[["graduateId",workspaceUser.id],["status","REVOKED"]]),
+        count("CertificateAccessGrant",[["graduateId",workspaceUser.id]])
+      ]);
+      facts=[["Your credentials",total],["Active credentials",active],["Revoked credentials",revoked],["Access requests",requests]];
+      // Institution staff are graduate-role accounts in VERITY's canonical
+      // role model. Add only the read-only institution aggregates permitted by
+      // their active OrganizationStaff assignment; never elevate their role.
+      const {data:organizations,error:organizationError}=await workspaceClient
+        .from("Organization").select("id,status,type")
+        .eq("status","APPROVED").eq("type","INSTITUTION");
+      if(organizationError)throw organizationError;
+      // Organization RLS returns only the institutions this graduate-role
+      // account owns or is actively assigned to read. This avoids relying on
+      // direct SELECT access to the private OrganizationStaff assignment table.
+      const scopedOrganizationIds=staffAnalyticsOrganizationIds(organizations);
+      if(scopedOrganizationIds.length){
+          const perInstitution=await Promise.all(scopedOrganizationIds.map(async organizationId=>{
+            const [credentials,activeCount,revokedCount]=await Promise.all([
+              count("Certificate",[["organizationId",organizationId]]),
+              count("Certificate",[["organizationId",organizationId],["status","ACTIVE"]]),
+              count("Certificate",[["organizationId",organizationId],["status","REVOKED"]])
+            ]);
+            return {credentials,active:activeCount,revoked:revokedCount};
+          }));
+          facts.push(
+            ["Credentials in your assigned institutions",perInstitution.reduce((sum,row)=>sum+row.credentials,0)],
+            ["Active credentials in assigned institutions",perInstitution.reduce((sum,row)=>sum+row.active,0)],
+            ["Revoked credentials in assigned institutions",perInstitution.reduce((sum,row)=>sum+row.revoked,0)]
+          );
+          scope="your graduate account and institution staff assignments with certificate-read permission";
+      }
+      if(!scope)scope="your graduate account";
+    }else if(role==="EMPLOYER"){
+      const {data:org,error:orgError}=await workspaceClient.from("Organization").select("id,name,type,status").eq("ownerId",workspaceUser.id).maybeSingle();
+      if(orgError)throw orgError;
+      if(!org)return res.json({status:"needs_support",answer:"I could not find an organization workspace linked to your account. Please use the Issue Resolution Centre.",citations:[]});
+      const [verifications,requests]=await Promise.all([
+        count("Verification",[["organizationId",org.id]]),
+        count("CertificateAccessGrant",[["organizationId",org.id]])
+      ]);
+      facts=[["Verifications",verifications],["Access requests",requests]];
+      if(org.type==="INSTITUTION"){
+        const [credentials,activeCount,revokedCount]=await Promise.all([
+          count("Certificate",[["organizationId",org.id]]),
+          count("Certificate",[["organizationId",org.id],["status","ACTIVE"]]),
+          count("Certificate",[["organizationId",org.id],["status","REVOKED"]])
+        ]);
+        facts.unshift(["Credentials issued",credentials],["Active credentials",activeCount],["Revoked credentials",revokedCount]);
+      }
+      scope="your own "+(org.type==="INSTITUTION"?"institution":"employer")+" workspace";
+    }else if(role==="ADMIN"){
+      const [credentials,verifications,organizations]=await Promise.all([
+        count("Certificate"),count("Verification"),count("Organization")
+      ]);
+      facts=[["Platform credentials",credentials],["Platform verifications",verifications],["Organizations",organizations]];
+      scope="the VERITY platform";
+    }
+    if(facts.length){
+      const answer="Here is the current read-only overview for "+scope+":\n"+facts.map(([label,value])=>"• "+label+": "+value.toLocaleString()).join("\n")+"\n\nThese figures were retrieved from VERITY at "+new Date().toISOString()+".";
+      res.setHeader("Cache-Control","no-store");
+      return res.json({status:"answered",answer,citations:[{id:"LIVE1",title:"Live workspace data",source:"VERITY authenticated database"}]});
+    }
+  }
+  verityAiKnowledgePromise ||= loadApprovedKnowledge(path.resolve(root,".."));
+  const documents=await verityAiKnowledgePromise;
+  const retrieved=retrieveKnowledge(message,documents,5);
+  if(!retrieved.length)return res.json({
+    status:"needs_support",
+    answer:"I cannot confirm this from the currently approved VERITY guidance. Please use the existing Issue Resolution Centre or contact an authorized VERITY administrator.",
+    citations:[]
+  });
+  const result=await generateGroundedAnswer({question:message,role,retrieved});
+  if(result.status==="provider_not_configured")return res.status(503).json({status:"provider_not_configured",error:"VERITY AI knowledge retrieval is ready, but the server-side AI provider has not been configured."});
+  if(result.status!=="answered")return res.json({
+    status:"needs_support",
+    answer:"I could not produce a properly sourced answer. Please use the existing Issue Resolution Centre or contact an authorized VERITY administrator.",
+    citations:[]
+  });
+  res.setHeader("Cache-Control","no-store");
+  res.json({status:"answered",answer:result.answer,citations:result.citations});
+  } catch(error) {
+    console.error("VERITY AI request failed:",error?.name||"Error");
+    if(!res.headersSent)res.status(503).json({
+      status:"temporarily_unavailable",
+      error:"VERITY AI is temporarily unavailable. Please try again or use the Issue Resolution Centre."
+    });
+  }
+}));
+
+app.post("/api/ai/feedback",aiChatLimiter,run(async(req,res)=>{
+ try {
+  const body=z.object({
+   answer:z.string().trim().min(1).max(5000),
+   rating:z.enum(["HELPFUL","NOT_HELPFUL"]),
+   reason:z.enum(["INCORRECT","OUTDATED","UNCLEAR","MISSING_STEPS","WRONG_ROLE","OTHER"]).optional(),
+   sourcePaths:z.array(z.string().max(200)).max(5).default([])
+  }).refine(value=>value.rating==="HELPFUL"||Boolean(value.reason),{message:"Choose a reason for feedback that was not helpful."}).parse(req.body||{});
+  let userId=null,experience="VISITOR";
+  const accessToken=req.headers.authorization?.replace(/^Bearer\s+/i,"");
+  if(accessToken){
+   const client=makeClient(accessToken);
+   const {data,error}=await client.auth.getUser(accessToken);
+   if(error||!data.user)return res.status(401).json({error:"Your session has expired. Please sign in again."});
+   const profile=await profileFor(client,data.user);
+   userId=data.user.id;
+   experience=profile.role==="ADMIN"?"ADMIN":profile.role==="GRADUATE"?"GRADUATE":"ORGANIZATION";
+  }
+  const sourcePaths=[...new Set(body.sourcePaths)].filter(source=>source==="docs/USER_GUIDE.md");
+  // A keyed fingerprint prevents offline guessing of common assistant answers if the feedback table is exposed.
+  const messageFingerprint=crypto.createHmac("sha256",SUPABASE_SERVER_KEY).update(body.answer).digest("hex");
+  const adminDb=makeServerClient();
+  const {error}=await adminDb.from("AiFeedback").insert({
+   id:crypto.randomUUID(),userId,experience,rating:body.rating,reason:body.reason||null,
+   messageFingerprint,sourcePaths,createdAt:new Date().toISOString()
+  });
+  if(error)throw error;
+  res.status(201).json({recorded:true});
+ } catch(error) {
+  if(error?.name==="ZodError")return res.status(400).json({error:"Please check the feedback details and try again."});
+  console.error("VERITY AI feedback failed:",error?.name||"Error");
+  if(!res.headersSent)res.status(503).json({error:"Feedback is temporarily unavailable."});
+ }
+}));
+
 const roles=(...allowed)=>(req,res,next)=>allowed.includes(req.user.role)?next():res.status(403).json({error:"Permission denied."});
+
+// Dedicated, read-only Admin Copilot endpoints. All data comes from fixed
+// queries under the verified ADMIN session; no model-generated SQL or writes.
+app.get("/api/admin/copilot/briefing",adminCopilotLimiter,auth,roles("ADMIN"),run(async(req,res)=>{
+  const db=req.supabase;
+  const collectedAt=new Date();
+  const since=new Date(collectedAt.getTime()-7*24*60*60*1000).toISOString();
+  const count=async(table,filters=[])=>{
+    let query=db.from(table).select("id",{count:"exact",head:true});
+    for(const [field,value] of filters)query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const [organizations,pendingInstitutions,approvedInstitutions,credentials,activeCredentials,revokedCredentials,verificationsLast7Days]=await Promise.all([
+    count("Organization"),
+    count("Organization",[["type","INSTITUTION"],["status","PENDING"]]),
+    count("Organization",[["type","INSTITUTION"],["status","APPROVED"]]),
+    count("Certificate"),
+    count("Certificate",[["status","ACTIVE"]]),
+    count("Certificate",[["status","REVOKED"]]),
+    (async()=>{
+      const result=await db.from("Verification").select("id",{count:"exact",head:true}).gte("createdAt",since);
+      if(result.error)throw result.error;
+      return result.count||0;
+    })()
+  ]);
+  const briefing=buildAdminCopilotBriefing({
+    collectedAt,
+    counts:{
+      organizations_total:organizations,
+      institutions_pending:pendingInstitutions,
+      institutions_approved:approvedInstitutions,
+      credentials_total:credentials,
+      credentials_active:activeCredentials,
+      credentials_revoked:revokedCredentials,
+      verifications_7d:verificationsLast7Days
+    }
+  });
+  res.setHeader("Cache-Control","no-store");
+  res.json(briefing);
+}));
+
+app.get("/api/admin/copilot/alerts",adminCopilotLimiter,auth,roles("ADMIN"),run(async(req,res)=>{
+  const db=req.supabase;
+  const observedAt=new Date();
+  const staleBefore=new Date(observedAt.getTime()-7*24*60*60*1000).toISOString();
+  const pendingResult=await db.from("Organization").select("id,createdAt")
+    .eq("type","INSTITUTION").eq("status","PENDING")
+    .lt("createdAt",staleBefore).order("createdAt",{ascending:true}).limit(50);
+  if(pendingResult.error)throw pendingResult.error;
+  const alerts=buildAdminCopilotAlerts({
+    pendingOrganizations:pendingResult.data||[],
+    observedAt
+  });
+  res.setHeader("Cache-Control","no-store");
+  res.json({status:"ok",scope:"platform",readOnly:true,advisoryOnly:true,observedAt:observedAt.toISOString(),alerts});
+}));
+
 
 const ORGANIZATION_CAPABILITIES=["ISSUE_CREDENTIALS","VERIFY_CREDENTIALS"];
 async function hasApprovedOrganizationCapability(client,organizationId,capability) {
@@ -220,7 +443,7 @@ async function notifyVerityAdmins(payload){
  await Promise.all((admins||[]).map(a=>createVerityNotification(a.id,payload)));
 }
 
-app.get("/api/health",(_q,s)=>s.json({status:"ok",database:configured?"supabase_data_api_configured":"not_configured",blockchain:chainStatus(),notifications:{inAppConfigured:Boolean(SUPABASE_SERVER_KEY),browserPushConfigured:Boolean(SUPABASE_SERVER_KEY&&process.env.VAPID_PUBLIC_KEY&&process.env.VAPID_PRIVATE_KEY),adminEmailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM)},documentSecurity:{storage:"private",integrity:"sha256_verified_on_download",malwareScanning:false,maximumUploadBytes:10485760},workers:{studentRosterImport:STUDENT_IMPORT_WORKER_ENABLED,bulkCertificateIssuance:BULK_CERTIFICATE_WORKER_ENABLED}}));
+app.get("/api/health",(_q,s)=>s.json({status:"ok",database:configured?"supabase_data_api_configured":"not_configured",blockchain:chainStatus(),notifications:{inAppConfigured:Boolean(SUPABASE_SERVER_KEY),browserPushConfigured:Boolean(SUPABASE_SERVER_KEY&&process.env.VAPID_PUBLIC_KEY&&process.env.VAPID_PRIVATE_KEY),adminEmailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM)},documentSecurity:{storage:"private",integrity:"sha256_verified_on_download",malwareScanning:false,maximumUploadBytes:10485760},workers:{studentRosterImport:STUDENT_IMPORT_WORKER_ENABLED,bulkCertificateIssuance:BULK_CERTIFICATE_WORKER_ENABLED},aiAssistant:{enabled:VERITY_AI_ENABLED,providerConfigured:Boolean(process.env.VERITY_AI_BASE_URL&&process.env.VERITY_AI_API_KEY&&process.env.VERITY_AI_MODEL)}}));
 
 app.get("/api/directory/organizations",run(async(q,s)=>{
  const term=String(q.query.search||"").trim().slice(0,100);
@@ -1088,6 +1311,81 @@ app.get("/api/dashboard",auth,run(async(q,s)=>{
   ]);
   for(const x of [total,active,revoked,verifications,recent,recentChecks]) if(x.error) throw x.error;
   s.json({stats:{total:total.count||0,active:active.count||0,revoked:revoked.count||0,verifications:verifications.count||0},recent:recent.data||[],recentChecks:recentChecks.data||[],organization:ownedOrg?{...ownedOrg,capabilities:ownedCapabilities}:null,blockchain:chainStatus(),generatedAt:new Date().toISOString()});
+}));
+
+
+// Read-only AI workspace intelligence. All scopes come from the verified server session;
+// the response contains aggregates only, never certificate/student rows or user-supplied IDs.
+app.get("/api/ai/workspace-summary",auth,aiChatLimiter,run(async(q,s)=>{
+  const generatedAt=new Date().toISOString();
+  const countCertificates=async(filters=[])=>{
+    let query=q.supabase.from("Certificate").select("id",{count:"exact",head:true});
+    for(const [field,value] of filters) query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const countRows=async(table,filters=[])=>{
+    let query=q.supabase.from(table).select("id",{count:"exact",head:true});
+    for(const [field,value] of filters) query=query.eq(field,value);
+    const result=await query;
+    if(result.error)throw result.error;
+    return result.count||0;
+  };
+  const countStatus=async(filters,status)=>{
+    return countCertificates([...filters,["status",status]]);
+  };
+  let summary;
+  if(q.user.role==="ADMIN"){
+    const [total,active,revoked,verifications,organizations]=await Promise.all([
+      countCertificates(),countStatus([],"ACTIVE"),countStatus([],"REVOKED"),
+      countRows("Verification"),countRows("Organization")
+    ]);
+    summary={experience:"ADMIN",scope:"PLATFORM",metrics:{certificates:{total,active,revoked},verifications,organizations}};
+  }else if(q.user.role==="GRADUATE"){
+    const [total,active,revoked,grants,approvedGrants]=await Promise.all([
+      countCertificates([["graduateId",q.user.id]]),
+      countStatus([["graduateId",q.user.id]],"ACTIVE"),
+      countStatus([["graduateId",q.user.id]],"REVOKED"),
+      countRows("CertificateAccessGrant",[["graduateId",q.user.id]]),
+      countRows("CertificateAccessGrant",[["graduateId",q.user.id],["status","APPROVED"]])
+    ]);
+    const staff=await activeStaffFor(q.supabase,q.user.id);
+    const readable=staff.filter(item=>hasStaffPermission(item,"certificates:read"));
+    const roster=staff.filter(item=>hasStaffPermission(item,"roster:manage"));
+    const staffMetrics=[];
+    for(const item of readable){
+      const orgCertificates=await countCertificates([["organizationId",item.organizationId]]);
+      staffMetrics.push({organizationId:item.organizationId,certificates:orgCertificates});
+    }
+    for(const item of roster){
+      const memberships=await countRows("Membership",[["organizationId",item.organizationId]]);
+      staffMetrics.push({organizationId:item.organizationId,memberships});
+    }
+    summary={experience:"GRADUATE",scope:"PERSONAL",metrics:{credentials:{total,active,revoked},accessRequests:{total:grants,approved:approvedGrants}},assignedWork:staffMetrics};
+  }else if(q.user.role==="EMPLOYER"){
+    const {data:org,error}=await q.supabase.from("Organization").select("id,name,type,status").eq("ownerId",q.user.id).maybeSingle();
+    if(error)throw error;
+    if(!org){
+      summary={experience:"ORGANIZATION",scope:"OWN_ORGANIZATION",organizationStatus:"NOT_REGISTERED",metrics:{}};
+    }else{
+      const filters=[["organizationId",org.id]];
+      const [issued,active,revoked,verifications,requests,approvedRequests,members]=await Promise.all([
+        org.type==="INSTITUTION"?countCertificates(filters):Promise.resolve(0),
+        org.type==="INSTITUTION"?countStatus(filters,"ACTIVE"):Promise.resolve(0),
+        org.type==="INSTITUTION"?countStatus(filters,"REVOKED"):Promise.resolve(0),
+        countRows("Verification",filters),
+        countRows("CertificateAccessGrant",filters),
+        countRows("CertificateAccessGrant",[...filters,["status","APPROVED"]]),
+        org.type==="INSTITUTION"?countRows("Membership",filters):Promise.resolve(0)
+      ]);
+      summary={experience:"ORGANIZATION",scope:"OWN_ORGANIZATION",organization:{type:org.type,status:org.status},metrics:{...(org.type==="INSTITUTION"?{credentials:{total:issued,active,revoked},memberships:members}:{}),verifications,accessRequests:{total:requests,approved:approvedRequests}}};
+    }
+  }else{
+    return s.status(403).json({error:"This account does not have an AI workspace analytics scope."});
+  }
+  s.setHeader("Cache-Control","no-store");
+  s.json({status:"ok",summary,generatedAt});
 }));
 
 app.get("/api/certificates",auth,run(async(q,s)=>{
@@ -2040,15 +2338,56 @@ app.get("/api/issues/:id/attachments",auth,run(async(q,s)=>{
 }));
 
 async function sendVerityPush(userIds,payload){
- if(!SUPABASE_SERVER_KEY||!process.env.VAPID_PUBLIC_KEY||!process.env.VAPID_PRIVATE_KEY)return;
- try{
-  const webpush=(await import("web-push")).default;
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT||"mailto:admin@verity.local",process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
-  const adminDb=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-  const {data:rows}=await adminDb.from("PushSubscription").select("id,userId,subscription").in("userId",userIds);
-  await Promise.all((rows||[]).map(async row=>{try{await webpush.sendNotification(row.subscription,JSON.stringify(payload));}catch(err){if(err.statusCode===404||err.statusCode===410)await adminDb.from("PushSubscription").delete().eq("id",row.id);}}));
- }catch(err){console.error("VERITY push delivery:",err.message);}
+ if(!SUPABASE_SERVER_KEY||!process.env.VAPID_PUBLIC_KEY||!process.env.VAPID_PRIVATE_KEY)throw new Error("Web Push is not configured.");
+ const webpush=(await import("web-push")).default;
+ webpush.setVapidDetails(process.env.VAPID_SUBJECT||"mailto:admin@verity.local",process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
+ const adminDb=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:rows,error}=await adminDb.from("PushSubscription").select("id,userId,subscription").in("userId",userIds);
+ if(error)throw error;
+ const results=await Promise.all((rows||[]).map(async row=>{
+  try{await webpush.sendNotification(row.subscription,JSON.stringify(payload));return {ok:true};}
+  catch(err){
+   if(err.statusCode===404||err.statusCode===410){const removed=await adminDb.from("PushSubscription").delete().eq("id",row.id);if(removed.error)throw removed.error;}
+   return {ok:false,error:err};
+  }
+ }));
+ const sent=results.filter(x=>x.ok).length,failed=results.length-sent;
+ return {attempted:results.length,sent,failed};
 }
+
+app.get("/api/engagement/settings",auth,run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
+ const {data,error}=await q.supabase.from("UserNotificationSettings").select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",q.user.id).maybeSingle();
+ if(error)throw error;
+ s.json({settings:data||{engagementEnabled:true,marketingEnabled:false,timezone:"UTC",quietHoursStart:null,quietHoursEnd:null}});
+}));
+app.put("/api/engagement/settings",auth,run(async(q,s)=>{
+ const patch=z.object({
+  engagementEnabled:z.boolean().optional(),
+  marketingEnabled:z.boolean().optional(),
+  timezone:z.string().trim().min(1).max(80).optional(),
+  quietHoursStart:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  quietHoursEnd:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional()
+ }).refine(v=>Object.keys(v).length>0,{message:"At least one setting must be supplied."}).parse(q.body);
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement settings are not available yet."});
+ const {data:current,error:readError}=await q.supabase.from("UserNotificationSettings").select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",q.user.id).maybeSingle();
+ if(readError)throw readError;
+ const merged={engagementEnabled:current?.engagementEnabled??true,marketingEnabled:current?.marketingEnabled??false,timezone:current?.timezone||"UTC",quietHoursStart:current?.quietHoursStart??null,quietHoursEnd:current?.quietHoursEnd??null,...patch};
+ try{new Intl.DateTimeFormat("en",{timeZone:merged.timezone}).format(new Date());}catch{return s.status(400).json({error:"Enter a valid IANA timezone, such as Africa/Lagos."});}
+ if(Boolean(merged.quietHoursStart)!==Boolean(merged.quietHoursEnd))return s.status(400).json({error:"Set both quiet-hour times or leave both blank."});
+ const row={userId:q.user.id,...merged,updatedAt:new Date().toISOString()};
+ const {data,error}=await q.supabase.from("UserNotificationSettings").upsert(row,{onConflict:"userId"}).select("engagementEnabled,marketingEnabled,timezone,quietHoursStart,quietHoursEnd").single();
+ if(error)throw error;
+ await audit(q.supabase,q.user.id,"ENGAGEMENT_SETTINGS_UPDATED","UserNotificationSettings",q.user.id,{changed:Object.keys(patch)});
+ s.json({settings:data});
+}));
+app.post("/api/engagement/activity",auth,run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Engagement reminders are not available yet."});
+ const db=makeServerClient();
+ const {error}=await db.rpc("record_verity_user_activity",{p_user_id:q.user.id});
+ if(error)throw error;
+ s.status(202).json({recorded:true});
+}));
 
 app.get("/api/notifications",auth,run(async(q,s)=>{
  const [itemsResult,prefsResult]=await Promise.all([
@@ -2113,27 +2452,95 @@ app.post("/api/issues/:id/read",auth,run(async(q,s)=>{
  const {error}=await q.supabase.from("IssueReadState").upsert({issueId:q.params.id,userId:q.user.id,lastReadAt:now,updatedAt:now},{onConflict:"issueId,userId"});
  if(error)throw error;s.json({lastReadAt:now});
 }));
-app.post("/api/admin/broadcast-email",auth,roles("ADMIN"),run(async(q,s)=>{
- if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"All-user broadcast requires SUPABASE_SERVICE_ROLE_KEY on the server."});
- const b=z.object({subject:z.string().trim().min(3).max(180),message:z.string().trim().min(10).max(12000)}).parse(q.body);
- const required=["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"];
- if(required.some(k=>!process.env[k]))return s.status(503).json({error:"Broadcast email is not configured yet. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM to the VERITY Render environment."});
- const db=SUPABASE_SERVER_KEY?createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}}):q.supabase;
- const {data:users,error}=await db.from("User").select("email,fullName").limit(5000);
- if(error)throw error;
- const recipients=[...new Map((users||[]).filter(u=>u.email).map(u=>[u.email.toLowerCase(),u])).values()];
- if(!recipients.length)return s.status(400).json({error:"There are no registered email recipients."});
- const nodemailer=(await import("nodemailer")).default;
- const transporter=nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT),secure:String(process.env.SMTP_SECURE||"false")==="true",auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}});
- const html="<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65\"><div style=\"background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700\">VERITY</div><div style=\"padding:26px\"><h2>"+b.subject.replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]))+"</h2><p>"+b.message.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>")+"</p><hr><small>You're receiving this message because you have a VERITY account.</small></div></div>";
- let sent=0,failed=0;
- for(let offset=0;offset<recipients.length;offset+=10){
-  const batch=recipients.slice(offset,offset+10);
-  const results=await Promise.allSettled(batch.map(u=>transporter.sendMail({from:process.env.SMTP_FROM,to:u.email,subject:b.subject,text:b.message,html})));
-  sent+=results.filter(x=>x.status==="fulfilled").length;failed+=results.length-(results.filter(x=>x.status==="fulfilled").length);
+async function getEligibleMarketingRecipients(db){
+ const fetchAll=async build=>{
+  const rows=[];let from=0;
+  while(true){
+   const {data,error}=await build().range(from,from+999);
+   if(error)throw error;
+   rows.push(...(data||[]));
+   if(!data||data.length<1000)break;
+   from+=1000;
+  }
+  return rows;
+ };
+ const [users,settings,prefs]=await Promise.all([
+  fetchAll(()=>db.from("User").select("id,email,fullName").order("id")),
+  fetchAll(()=>db.from("UserNotificationSettings").select("userId,marketingEnabled").eq("marketingEnabled",true).order("userId")),
+  fetchAll(()=>db.from("NotificationPreference").select("userId,inAppEnabled,emailEnabled").eq("category","PLATFORM").order("userId"))
+ ]);
+ const optedIn=new Set(settings.map(x=>x.userId)),prefMap=new Map(prefs.map(x=>[x.userId,x]));
+ return users.filter(u=>optedIn.has(u.id)).map(u=>{
+  const pref=prefMap.get(u.id)||{};
+  return {id:u.id,email:u.email,fullName:u.fullName,inApp:pref.inAppEnabled!==false,emailEnabled:pref.emailEnabled===true};
+ }).filter(u=>u.inApp||Boolean(u.email&&u.emailEnabled));
+}
+const adminCampaignInput=z.object({
+ title:z.string().trim().min(3).max(120),
+ body:z.string().trim().min(10).max(4000),
+ url:z.string().trim().max(500).default("/"),
+ channels:z.array(z.enum(["IN_APP","EMAIL"])).min(1).max(2)
+}).refine(v=>new Set(v.channels).size===v.channels.length,{message:"Choose each delivery channel only once."});
+export function isSafeCampaignPath(value){
+ const path=typeof value==="string"&&value?value:"/";
+ if(!path.startsWith("/")||path.startsWith("//")||path.includes("\\")||/%5c/i.test(path))return false;
+ try{return new URL(path,"https://verity.invalid").origin==="https://verity.invalid";}
+ catch{return false;}
+}
+app.get("/api/admin/campaigns/preview",auth,roles("ADMIN"),run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign preview requires the server-only Supabase key."});
+ const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const recipients=await getEligibleMarketingRecipients(db);
+ const inApp=recipients.filter(x=>x.inApp).length;
+ const email=recipients.filter(x=>x.email&&x.emailEnabled).length;
+ s.json({eligible:{IN_APP:inApp,EMAIL:email},total:recipients.length,emailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_PORT&&process.env.SMTP_USER&&process.env.SMTP_PASS&&process.env.SMTP_FROM)});
+}));
+app.get("/api/admin/campaigns",auth,roles("ADMIN"),run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign history is unavailable."});
+ const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data,error}=await db.from("NotificationCampaign").select("id,title,body,url,channels,audience,scheduledAt,status,recipientCount,sentCount,failedCount,skippedCount,createdAt,updatedAt").order("createdAt",{ascending:false}).limit(50);
+ if(error)throw error;s.json({campaigns:data||[]});
+}));
+app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
+ if(!SUPABASE_SERVER_KEY)return s.status(503).json({error:"Campaign delivery requires the server-only Supabase key."});
+ const b=adminCampaignInput.parse(q.body);
+ const idempotencyKey=String(q.get("Idempotency-Key")||"").trim();
+ if(idempotencyKey.length<8||idempotencyKey.length>128)return s.status(400).json({error:"A unique Idempotency-Key header (8–128 characters) is required."});
+ if(!isSafeCampaignPath(b.url))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
+ if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
+ const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+ if(existingError)throw existingError;
+ if(existing)return s.status(202).json({campaign:existing,replayed:true});
+ const recipients=await getEligibleMarketingRecipients(db);
+ const selected=recipients.flatMap(u=>[
+  ...(b.channels.includes("IN_APP")&&u.inApp?[{userId:u.id,channel:"IN_APP"}]:[]),
+  ...(b.channels.includes("EMAIL")&&u.email&&u.emailEnabled?[{userId:u.id,channel:"EMAIL"}]:[])
+ ]);
+ if(!selected.length)return s.status(400).json({error:"No recipients have opted in to marketing and enabled the selected channels."});
+ const id=crypto.randomUUID(),now=new Date().toISOString();
+ const {error:campaignError}=await db.from("NotificationCampaign").insert({
+  id,createdBy:q.user.id,title:b.title,body:b.body,url:b.url||"/",channels:b.channels,
+  idempotencyKey,audience:{scope:"ALL_MARKETING_OPTED_IN"},scheduledAt:now,status:"PROCESSING",
+  recipientCount:selected.length,createdAt:now,updatedAt:now
+ });
+ if(campaignError){
+  if(campaignError.code==="23505"){
+   const {data:replayed,error}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
+   if(error)throw error;if(replayed)return s.status(202).json({campaign:replayed,replayed:true});
+  }
+  throw campaignError;
  }
- await audit(q.supabase,q.user.id,"ADMIN_BROADCAST_EMAIL_SENT","Platform",null,{recipientCount:recipients.length,sent,failed,subject:b.subject});
- s.json({total:recipients.length,sent,failed});
+ const rows=selected.map(x=>({id:crypto.randomUUID(),campaignId:id,userId:x.userId,channel:x.channel,status:"PENDING",attempts:0,nextAttemptAt:now,createdAt:now}));
+ for(let offset=0;offset<rows.length;offset+=500){
+  const {error:recipientError}=await db.from("NotificationCampaignRecipient").insert(rows.slice(offset,offset+500));
+  if(recipientError){
+   await db.from("NotificationCampaign").update({status:"FAILED",updatedAt:new Date().toISOString()}).eq("id",id);
+   throw recipientError;
+  }
+ }
+ await audit(q.supabase,q.user.id,"ADMIN_MARKETING_CAMPAIGN_QUEUED","NotificationCampaign",id,{channels:b.channels,recipientCount:selected.length});
+ s.status(202).json({campaign:{id,title:b.title,status:"PROCESSING",recipientCount:selected.length,sentCount:0,failedCount:0,skippedCount:0},queued:true});
 }));
 app.get("/api/issues/:id/messages",auth,run(async(q,s)=>{
  const {data:messages,error}=await q.supabase.from("IssueMessage").select("id,issueId,authorId,authorName,authorRole,body,attachments,createdAt").eq("issueId",q.params.id).order("createdAt",{ascending:true}).limit(300);
@@ -2222,6 +2629,8 @@ app.get("*",(_q,s)=>s.sendFile(path.resolve(root,"../dist/index.html")));
 let stopStudentImportWorker=null;
 let stopBulkCertificateWorker=null;
 let stopCertificateScanWorker=null;
+let stopVerityEngagementWorker=null;
+let stopVerityCampaignWorker=null;
 async function start(){
   if(!configured) throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.");
   const chain=await connectChain();
@@ -2265,15 +2674,115 @@ async function start(){
   }else{
     console.log("Certificate malware scanner: disabled; requires ENABLE_CERTIFICATE_SCAN_WORKER=true, CLAMD_HOST on a private network, and a server-only Supabase service key.");
   }
+  if(VERITY_CAMPAIGN_WORKER_ENABLED){
+    const workerClient=makeServerClient();
+    const nodemailer=(await import("nodemailer")).default;
+    const smtpReady=["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].every(k=>Boolean(process.env[k]));
+    let transporter=null;
+    if(smtpReady)transporter=nodemailer.createTransport({
+      host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT),
+      secure:String(process.env.SMTP_SECURE||"false")==="true",
+      auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}
+    });
+    const escapeCampaignHtml=value=>String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    const deliverCampaignRecipient=async recipient=>{
+      const [{data:user,error:userError},{data:settings,error:settingsError},{data:pref,error:prefError}]=await Promise.all([
+        workerClient.from("User").select("id,email").eq("id",recipient.userId).maybeSingle(),
+        workerClient.from("UserNotificationSettings").select("marketingEnabled").eq("userId",recipient.userId).maybeSingle(),
+        workerClient.from("NotificationPreference").select("inAppEnabled,emailEnabled").eq("userId",recipient.userId).eq("category","PLATFORM").maybeSingle()
+      ]);
+      if(userError)throw userError;if(settingsError)throw settingsError;if(prefError)throw prefError;
+      if(!user||settings?.marketingEnabled!==true)return {status:"SKIPPED",reason:"Marketing consent is no longer enabled."};
+      if(recipient.channel==="IN_APP"){
+        if(pref?.inAppEnabled===false)return {status:"SKIPPED",reason:"In-app platform notifications are disabled."};
+        const {error}=await workerClient.from("Notification").upsert({
+          id:recipient.id,userId:recipient.userId,type:"PLATFORM_ANNOUNCEMENT",category:"PLATFORM",
+          title:recipient.title,body:recipient.body,url:recipient.url||"/",
+          metadata:{campaignId:recipient.campaignId},createdAt:new Date().toISOString()
+        },{onConflict:"id",ignoreDuplicates:true});
+        if(error)throw error;
+        return {status:"SENT"};
+      }
+      if(recipient.channel==="EMAIL"){
+        if(pref?.emailEnabled!==true||!user.email)return {status:"SKIPPED",reason:"Email preference or address is unavailable."};
+        if(!transporter)throw new Error("Campaign SMTP transport is not configured.");
+        const textBody=recipient.body+(recipient.url?"\n\nOpen VERITY: "+recipient.url:"");
+        await transporter.sendMail({
+          from:process.env.SMTP_FROM,to:user.email,subject:recipient.title,
+          messageId:"<verity-campaign-"+recipient.id+"@"+String(process.env.SMTP_FROM).split("@").pop()+">",
+          text:textBody,
+          html:'<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#233747;line-height:1.65"><div style="background:#101d35;color:white;padding:22px 26px;font-size:22px;font-weight:700">VERITY</div><div style="padding:26px"><h2>'+escapeCampaignHtml(recipient.title)+'</h2><p>'+escapeCampaignHtml(recipient.body).replace(/\n/g,"<br>")+'</p>'+(recipient.url?'<p><a href="'+escapeCampaignHtml(recipient.url)+'">Open VERITY</a></p>':"")+'<hr><small>You are receiving this message because you enabled VERITY marketing announcements. You can change your preferences in your VERITY account.</small></div></div>'
+        });
+        return {status:"SENT"};
+      }
+      return {status:"SKIPPED",reason:"Unsupported campaign channel."};
+    };
+    stopVerityCampaignWorker=startVerityCampaignWorker({client:workerClient,deliver:deliverCampaignRecipient});
+    console.log("VERITY Admin campaign delivery: enabled (durable queue, consent recheck and bounded retry).");
+  }else{
+    console.log("VERITY Admin campaign delivery: disabled; requires ENABLE_VERITY_CAMPAIGN_WORKER=true and a server-only Supabase service key after the queue migration and SMTP setup are reviewed.");
+  }
+  if(VERITY_ENGAGEMENT_WORKER_ENABLED){
+    const workerClient=makeServerClient();
+    const isQuietNow=(settings,now=new Date())=>{
+      if(!settings?.quietHoursStart||!settings?.quietHoursEnd)return false;
+      const parts=new Intl.DateTimeFormat("en-GB",{timeZone:settings.timezone||"UTC",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+      const current=Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);
+      const toMinutes=value=>{const [h,m]=String(value).split(":").map(Number);return h*60+m;};
+      const start=toMinutes(settings.quietHoursStart),end=toMinutes(settings.quietHoursEnd);
+      return start===end?false:start<end?current>=start&&current<end:current>=start||current<end;
+    };
+    const deliverEngagement=async job=>{
+      const db=workerClient;
+      const [{data:state,error:stateError},{data:settings,error:settingsError},{data:pref,error:prefError}]=await Promise.all([
+        db.from("UserEngagementState").select("lastActivityAt,cycleStartedAt").eq("userId",job.userId).maybeSingle(),
+        db.from("UserNotificationSettings").select("engagementEnabled,timezone,quietHoursStart,quietHoursEnd").eq("userId",job.userId).maybeSingle(),
+        db.from("NotificationPreference").select("inAppEnabled,pushEnabled").eq("userId",job.userId).eq("category","PLATFORM").maybeSingle()
+      ]);
+      if(stateError)throw stateError;if(settingsError)throw settingsError;if(prefError)throw prefError;
+      if(!state||new Date(state.cycleStartedAt).getTime()!==new Date(job.cycleStartedAt).getTime())return {status:"SKIPPED",reason:"The inactivity cycle has changed."};
+      if(Date.now()-new Date(state.lastActivityAt).getTime()<Number(job.milestoneHours)*3600000)return {status:"SKIPPED",reason:"The user is active."};
+      if(settings?.engagementEnabled===false)return {status:"SKIPPED",reason:"Engagement reminders are disabled."};
+      if(isQuietNow(settings))return {status:"SKIPPED",reason:"The user's quiet hours are active."};
+      const inApp=pref?.inAppEnabled!==false,push=pref?.pushEnabled!==false;
+      if(!inApp&&!push)return {status:"SKIPPED",reason:"Platform notifications are disabled."};
+      const milestone=Number(job.milestoneHours);
+      const title=milestone===12?"A quick VERITY check-in":"Your VERITY workspace is here";
+      const body=milestone===12
+        ?"Whenever you are ready, your academic credentials and verification tools are available in your workspace."
+        :"A new day is a good opportunity to keep your academic credentials organised. Sign in whenever it is useful.";
+      if(inApp){
+        const {error}=await db.from("Notification").insert({id:crypto.randomUUID(),userId:job.userId,type:"ENGAGEMENT_REMINDER",category:"PLATFORM",title,body,url:"/",metadata:{milestoneHours:milestone},createdAt:new Date().toISOString()});
+        if(error)throw error;
+      }
+      if(push){
+        const result=await sendVerityPush([job.userId],{title:"VERITY · "+title,body,url:"/"});
+        if(!inApp&&result.sent===0)throw new Error(result.attempted===0?"No active browser-push subscription is registered.":"Browser-push delivery failed for every registered subscription.");
+      }
+      return {status:"SENT"};
+    };
+    stopVerityEngagementWorker=startVerityEngagementWorker({client:workerClient,deliver:deliverEngagement});
+    console.log("VERITY engagement reminders: enabled (12h/24h, preference and quiet-hour checked).");
+  }else{
+    console.log("VERITY engagement reminders: disabled; requires ENABLE_VERITY_ENGAGEMENT_WORKER=true, deployed queue migration, service-role key and VAPID keys.");
+  }
   const server=app.listen(PORT,"0.0.0.0",()=>console.log(`Verity listening on ${PORT}`));
   const shutdown=async signal=>{
     console.log(`Received ${signal}; stopping VERITY workers and HTTP server.`);
     try{await stopStudentImportWorker?.();}catch(error){console.error("Student import worker shutdown failed:",error);}
     try{await stopBulkCertificateWorker?.();}catch(error){console.error("Bulk certificate worker shutdown failed:",error);}
     try{await stopCertificateScanWorker?.();}catch(error){console.error("Certificate scanner worker shutdown failed:",error);}
+    try{await stopVerityEngagementWorker?.();}catch(error){console.error("VERITY engagement worker shutdown failed:",error);}
+    try{await stopVerityCampaignWorker?.();}catch(error){console.error("VERITY campaign worker shutdown failed:",error);}
     server.close(()=>process.exit(0));
   };
   process.once("SIGTERM",()=>shutdown("SIGTERM"));
   process.once("SIGINT",()=>shutdown("SIGINT"));
 }
-start().catch(e=>{console.error(e);process.exit(1);});
+
+// Export the Express app for isolated HTTP integration tests. Production startup
+// remains unchanged when this module is executed directly with `node server/index.js`.
+export default app;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch(e=>{console.error(e);process.exit(1);});
+}

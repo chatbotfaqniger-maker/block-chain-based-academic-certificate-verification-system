@@ -1,10 +1,13 @@
 name: VERITY build and test
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, feature/verity-durable-bulk-certificate-issuance, feat/institution-certificate-design-system, feat/certificate-pdf-rendering-engine, feat/complete-certificate-lifecycle]
   push:
     branches: [main, feature/verity-cinematic-showcase-guides, feature/verity-durable-bulk-certificate-issuance, feature/verity-ledger-security-hardening, feature/large-issuance-campaigns, feat/immutable-credentials-and-owner-approved-roster, feat/certificate-pdf-rendering-engine, feat/complete-certificate-lifecycle]
+
+# Do not cancel a VERITY CI run merely because a newer request is waiting.
 
 permissions:
   contents: read
@@ -12,6 +15,7 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -22,11 +26,11 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Check server syntax
-        run: node --check server/index.js && node --check server/certificate-renderer.js && node --check server/staff-permissions.js && node --check server/student-import-worker.js && node --check server/bulk-certificate-worker.js && node --check server/bulk-certificate-service.js
+        run: node --check server/index.js && node --check server/admin-copilot.js && node --check server/ai-workspace-scope.js && node --check server/verity-campaign-worker.js && node --check server/verity-engagement-worker.js && node --check server/certificate-renderer.js && node --check server/staff-permissions.js && node --check server/student-import-worker.js && node --check server/bulk-certificate-worker.js && node --check server/bulk-certificate-service.js && node --check tests/admin-copilot-api.integration.test.js
       - name: Build frontend
         run: npm run build
       - name: Run automated tests
-        run: npm test
+        run: timeout 15m npm test
       - name: Build production Docker image
         run: docker build -t verity-ci .
 
@@ -65,6 +69,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/rpc-privilege-assertions.sql
 
   student-roster-import-postgres:
+    needs: rpc-execution-privileges
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -99,6 +104,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/roster-import-assertions.sql
 
   bulk-certificate-issuance-postgres:
+    needs: student-roster-import-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -141,6 +147,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/bulk-certificate-issuance-assertions.sql
 
   certificate-design-postgres:
+    needs: bulk-certificate-issuance-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -173,6 +180,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/certificate-design-assertions.sql
 
   organization-capability-foundation-postgres:
+    needs: certificate-design-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -207,6 +215,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/organization-capability-assertions.sql
 
   issuer-capability-workflow-postgres:
+    needs: organization-capability-foundation-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -247,6 +256,7 @@ jobs:
           psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/issuer-capability-workflow-assertions.sql
 
   certificate-ledger-security-postgres:
+    needs: issuer-capability-workflow-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -284,6 +294,7 @@ jobs:
         run: psql -h localhost -U postgres -d verity_security_test -v ON_ERROR_STOP=1 -f tests/fixtures/certificate-ledger-hardening-assertions.sql
 
   record-integrity-approval-postgres:
+    needs: certificate-ledger-security-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -330,6 +341,7 @@ jobs:
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/record-integrity-assertions.sql
 
   document-access-policy-postgres:
+    needs: record-integrity-approval-postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -362,3 +374,85 @@ jobs:
         env:
           PGPASSWORD: verity-ci-only
         run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/document-access-assertions.sql
+
+
+  staff-tenant-isolation-postgres:
+    needs: document-access-policy-postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: verity
+          POSTGRES_PASSWORD: verity-ci-only
+          POSTGRES_DB: verity_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U verity -d verity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply staff, tenant and document RLS migrations and assert two-tenant isolation
+        env:
+          PGPASSWORD: verity-ci-only
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/staff-tenant-isolation-contract.sql
+
+  campaign-queue-postgres:
+    needs: staff-tenant-isolation-postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: verity
+          POSTGRES_PASSWORD: verity-ci-only
+          POSTGRES_DB: verity_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U verity -d verity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply campaign queue migration and verify leases, retries and RPC grants
+        env:
+          PGPASSWORD: verity-ci-only
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/campaign-queue-contract.sql
+
+  engagement-lease-postgres:
+    needs: campaign-queue-postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: verity
+          POSTGRES_PASSWORD: verity-ci-only
+          POSTGRES_DB: verity_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U verity -d verity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply engagement migration and verify claim-token lease rotation and activity invalidation
+        env:
+          PGPASSWORD: verity-ci-only
+        run: psql -h localhost -U verity -d verity_ci -v ON_ERROR_STOP=1 -f tests/fixtures/engagement-lease-contract.sql

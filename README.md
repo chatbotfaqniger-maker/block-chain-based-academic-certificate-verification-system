@@ -247,3 +247,154 @@ The read-only production catalog baseline (metadata only; not a restore or boots
 Historical migration-source provenance across earlier feature branches is recorded in [`docs/production-migration-source-recovery-2026-11-25.json`](docs/production-migration-source-recovery-2026-11-25.json). It identifies available source variants and their Git blob hashes; it does not establish that missing production migrations have been recovered or authorize migration replay.
 
 The clean-database recovery gate and required evidence are documented in [`docs/VERITY-CLEAN-BOOTSTRAP-RECOVERY-RUNBOOK.md`](docs/VERITY-CLEAN-BOOTSTRAP-RECOVERY-RUNBOOK.md). The current decision is **NOT READY**: the historical migration source set is incomplete, and no production migration, merge or deployment is authorized by the runbook.
+
+## VERITY AI — locked product plan
+
+VERITY AI is a role-aware assistance and workflow-intelligence capability, not merely a question-and-answer chatbot. Its approved product direction has three experiences: Visitor Assistant, Authenticated Workspace Assistant and VERITY Admin Copilot. They may share model/provider infrastructure, but each must have separate authorization, retrieval scope, data access and interface capabilities.
+
+### 1. Visitor Assistant
+- Welcome unauthenticated visitors and explain VERITY, its public policies, registration journeys and public credential-verification process.
+- Use only published public knowledge. Never reveal private account, organization, graduate, certificate, support or operational data.
+- Guide visitors to the correct registration, sign-in or existing support route.
+
+### 2. Authenticated Workspace Assistant — personal and organization-owned intelligence
+The Authenticated Workspace Assistant must do more than explain how to use VERITY. It should help each signed-in user understand, analyse and manage the work and data that the user is already authorized to access. This is a core product requirement.
+
+- Resolve the user's canonical role, active organization memberships, approved capabilities and data scope on the server. Never trust role, organization, ownership or permission claims supplied by the browser or inferred by the model.
+- Analyse only that user's own records and the records of their organization that their current permissions allow them to access. Enforce tenant isolation and existing Row Level Security at every data/API boundary.
+- Provide role-specific dashboards, summaries, trends, comparisons, workload analytics, forecasts where evidence supports them, anomaly/risk signals, pending-work reminders and actionable recommendations.
+- Generate downloadable or shareable reports, explain metrics in plain language, answer questions about the user's permitted data, and help prioritize and coordinate routine workflows.
+- Proactively surface important changes and exceptions instead of waiting for the user to ask. Reports must identify their time range, source, freshness, evidence and limitations. Distinguish facts from estimates, model inferences and recommendations.
+- Let users ask natural-language questions about their workspace, request analysis by date/status/category and drill down to the underlying authorized records. Do not fabricate missing data or silently broaden a query's scope.
+- Prepare drafts, checklists, summaries and proposed workflow actions. Where an action is eligible for AI-assisted execution, show the exact change and obtain explicit authenticated approval from a user who already has authority. Re-check permissions and current state on the server before execution and record the outcome in the audit trail.
+- AI must not grant permissions, bypass approval queues, alter issued credentials, access another tenant, or make high-impact decisions on a user's behalf.
+
+Role-specific intelligence should include, at minimum:
+
+**Graduate**
+- Personal credential portfolio and status summaries; issued, pending, revoked or unavailable credential explanations.
+- Sharing and consent history, expiring grants, verification activity visible to that graduate, and reminders about actions the graduate can take.
+- Help organizing credentials, preparing a share package and understanding verification results without exposing another graduate's data.
+
+**Institution / issuer owner**
+- Institution-scoped student roster and activation analytics; registration and activation progress; unresolved identity claims; import batch status and validation summaries.
+- Certificate issuance volumes, campaign progress, failures, duplicates, pending approvals, template usage and credential lifecycle summaries.
+- Workload prioritization, exception reports, operational trends and recommendations for improving student onboarding and issuance processes.
+- Staff activity and permissions summaries only where the institution owner is authorized to see them.
+
+**Institution staff / ICT**
+- Only assigned institution and explicitly granted operational scope.
+- Roster-import validation, activation progress, registration disputes and assigned tasks where the staff member has permission.
+- No access to owner-only approvals, unrelated student records or certificate issuance/revocation capabilities unless separately granted.
+
+**Employer / verifier organization**
+- Organization-scoped verification activity, request outcomes, graduate-consent status, expiring access and pending verification tasks.
+- Trends and workload summaries for the organization's own verification activity, with clear explanations of what public verification can show versus what requires graduate consent.
+- No access to private issuer rosters, another employer's activity or original graduate documents without a valid consent grant and existing authorization.
+
+The exact analytics available to each role must follow the live schema and implemented permissions. A capability that is not implemented or not granted must be described as unavailable, not simulated.
+
+### 3. VERITY Admin Copilot
+- Serve verified VERITY system administrators only.
+- Provide authorized platform-wide operational briefings, service and workflow health summaries, approval queues, support trends, audit summaries and evidence-backed anomaly signals.
+- Help investigate issues, prepare communications and propose operational improvements using purpose-limited, authorized data.
+- Keep privileged operations behind existing formal workflows and explicit approval. The model itself must never execute arbitrary SQL, change roles, approve organizations, issue/revoke certificates or alter audit evidence.
+
+### Proactive intelligence and supervised action
+VERITY AI must be able to identify noteworthy events and patterns, prepare role-appropriate reports, recommend next steps and—only where explicitly allowlisted—prepare actions for human approval.
+
+The controlled lifecycle is: **observe → analyse → report → recommend → preview exact action → obtain authorized approval → re-check permissions and preconditions → execute through a deterministic server handler → verify → audit and notify**.
+
+- Read-only monitoring and reporting must use dedicated, least-privilege integrations; never unrestricted model access to the database.
+- User and organization reports must remain within the recipient's authorized data scope. Platform-wide reports go only to authorized VERITY administrators.
+- Approval is tied to the exact action, target, payload/version and expiry. Any material change invalidates the approval.
+- Low-risk drafts may be edited and accepted by the user. Reversible changes require explicit preview and confirmation. High-impact actions—including organization approval, role/capability changes, certificate issuance/revocation, account suspension, security settings and bulk operations—remain within formal human-controlled workflows and may require a second approver.
+- AI findings are advisory signals, not automatic accusations or confirmed incidents. Rejected, expired or unauthorized proposals never execute.
+- Preserve auditable evidence of proposer, approver, target, action, before/after references, timestamps and result. Never let AI rewrite or delete audit evidence.
+
+### Data, privacy and learning boundaries
+- The assistant may analyse authorized workspace data to serve that workspace, but private records, certificates, rosters, support attachments, secrets and conversations must not be copied into the public knowledge corpus.
+- Do not use private workspace data or raw conversations to train/fine-tune a shared model by default. Use approved retrieval and scoped analysis; any future model-training use requires a separate, explicit privacy and governance review.
+- Keep provider secrets server-side. Apply rate limits, budgets, timeouts, retention controls, redaction, citation/evidence requirements and evaluation.
+- Feedback can inform a human-reviewed knowledge/evaluation process; it must not silently change production policy or model permissions.
+- If data is missing, stale, inconsistent or outside the user's permissions, say so clearly and fail closed.
+
+### Delivery and release status
+This section records the locked product direction; it does not claim every capability is already implemented. Deliver in safe stages: (1) role/scope enforcement and visitor/workspace/admin experience separation; (2) read-only, tenant-scoped analytics and evidence-backed reports; (3) proactive notification and findings inbox; (4) human-approved, allowlisted workflow actions; (5) advanced analytics, forecasting and evaluation. Build against the actual database schema and existing workflows, with automated isolation and authorization tests at each stage.
+
+The AI feature must remain disabled until its provider, secrets, data integrations, privacy controls, costs and release are explicitly reviewed and approved. Do not apply production database changes, alter production configuration, deploy or merge solely because this plan is documented. The detailed design and implementation boundaries are maintained in [VERITY AI Assistant Architecture](docs/VERITY-AI-ASSISTANT-ARCHITECTURE.md).
+
+
+## VERITY AI engagement notifications and Admin broadcasts — locked product requirement
+
+This extends the existing Notification Centre and browser-push subscription system. It must not create a second notification inbox or bypass existing notification preferences.
+
+### 12-hour and 24-hour engagement messages
+- Provide role-aware, useful VERITY reminders and greetings at the 12-hour and 24-hour inactivity milestones, measured from meaningful user activity rather than blindly sending on a fixed clock to every account.
+- The 12-hour message is a gentle, context-relevant reminder; the 24-hour message is a fresh greeting or useful prompt if the user remains inactive. Deduplicate milestones and enforce a conservative frequency cap so users are not repeatedly messaged for the same inactivity period.
+- Generate original, concise copy in VERITY's helpful, professional brand voice. Use varied wording and original short motivational lines where appropriate; do not recycle generic canned slogans, quote unattributed third-party material, claim the AI personally misses the user, or use guilt/pressure.
+- Tailor the message to the user's verified role and permitted workspace context. Never expose certificate details, student data, private organization information, or other sensitive content on a device lock screen.
+- Respect the user's notification preferences, local timezone and quiet hours. Let users separately control engagement reminders and promotional announcements. Do not send promotional messages to users who have opted out.
+- If the approved AI provider is unavailable or AI is disabled, do not falsely label template copy as AI-generated. Use a small approved fallback library or skip the non-essential engagement message.
+- Use idempotent scheduling/claiming so retries, multiple server instances or worker restarts cannot send duplicate milestone notifications.
+
+### Background Web Push delivery
+- Reuse the existing Notification Centre, `PushSubscription` records, `/api/push/config`, `/api/push/subscribe`, VAPID configuration and `public/sw.js` service worker.
+- A subscribed user may receive push while VERITY is not open, provided the browser/device supports Web Push, notification permission remains granted, the subscription is valid and the operating system allows delivery. Never promise delivery to denied, revoked, expired or unsupported subscriptions.
+- Keep VAPID private keys and Supabase server credentials server-only. Remove expired subscriptions after provider 404/410 responses and record aggregate delivery outcomes without logging subscription secrets.
+- Provide an in-app fallback in the existing Notification Centre. Push permission is explicit and user-controlled; never prompt repeatedly or silently subscribe.
+- Keep notification text privacy-safe and route clicks into the authenticated VERITY application.
+
+### Admin combined marketing and upgrade broadcast
+- Extend the existing Admin announcement/broadcast area so a verified System Administrator can compose one message containing both marketing news and product/plan upgrade information, then target all eligible VERITY users through **email and the in-app Notification Centre** in one campaign. Web Push remains a separate optional channel and never substitutes for email consent.
+- The composer must support a title, message body, optional destination link, preview, recipient estimate, send-now or scheduled delivery, and a final explicit confirmation. The combined message is one campaign and one user-facing notification, not separate duplicate blasts.
+- "All users" means all eligible recipients for the selected channel: honor category preferences, marketing consent/opt-out, valid push subscriptions and applicable delivery limits. Do not bypass user choices. Promotional upgrade content is treated as marketing for consent and preference purposes.
+- Deliver through the existing in-app Notification Centre and email for opted-in recipients. Each channel independently checks marketing consent and its channel preference; email additionally requires the configured SMTP provider. Optional Web Push must respect push permission and subscription status.
+- Enforce System Administrator authorization on the server for campaign creation and dispatch; hidden UI controls are not authorization. Record campaign creator, audience definition, message/version, schedule, dispatch summary and delivery failures in an auditable campaign history.
+- Provide deduplication, rate limits, unsubscribe/preference handling and safe handling of invalid subscriptions. Never reveal the recipient list to another user or expose personal data in campaign analytics.
+
+### Delivery and release boundaries
+- Inspect and extend the current Notification Centre implementation; do not duplicate it. Existing preference categories currently cover account, certificate, verification, access, support and platform notifications; the implementation must add clear engagement and marketing preference handling without weakening existing security notifications.
+- Build the scheduling/dispatch path as a durable, idempotent server-side worker or database-backed queue. Do not rely on a browser timer or an AI chat session to send background notifications.
+- AI copy generation is optional to the delivery worker and must use the approved server-side AI provider, budget controls and feature flag. AI must not receive unrestricted database access.
+- Add tests for role scoping, consent/opt-out, quiet hours, duplicate prevention, worker retries, invalid push subscriptions, Admin-only broadcast authorization and campaign audit history.
+- These requirements are locked product direction, not a claim that every scheduler, campaign queue or AI copy feature is implemented. No production migration, environment change, live campaign, or deployment is authorized by this document.
+
+
+### Implementation progress — 26 December 2026
+- Added an additive Supabase migration for user notification controls, inactivity state, durable 12/24-hour engagement jobs, and auditable notification campaign/recipient records.
+- Added service-role-only RPCs to reset an inactivity episode, enqueue its 12-hour and 24-hour milestones, atomically claim due jobs across worker instances, and finish/retry jobs with bounded backoff.
+- Added a reusable engagement worker module and unit tests for successful delivery and retry recording.
+- **Remaining before release:** validate the migration against the actual Supabase schema; test 12/24-hour scheduling, quiet-hours/timezone behavior, preference changes, email transport failures, campaign retries and Admin authorization in an isolated environment; implement durable scheduled campaign delivery and bounded retries; obtain explicit production approval. The worker remains feature-flagged and no live reminders or campaigns have been sent.
+
+- Follow-up review fixes: authenticated users can create their own notification-settings row without gaining cross-user access; meaningful activity now also invalidates queued or in-flight reminder jobs for that inactivity cycle; removed redundant worker retry branching.
+- **Validation limitation:** no GitHub Actions run was returned for the latest worker commit, and the migration has not been applied to any database. The worker still has no production delivery handler and is not started by the application.
+
+- Engagement integration progress: authenticated settings endpoints now expose per-user reminder/marketing preferences, timezone and quiet-hour controls; an authenticated activity endpoint records inactivity-cycle resets through the service-role RPC. The in-process worker can be enabled only with `ENABLE_VERITY_ENGAGEMENT_WORKER=true` plus a server-only service key and VAPID keys, and rechecks the current cycle, elapsed inactivity, opt-out, platform notification preferences and quiet hours immediately before delivery. Suppressed jobs are recorded as SKIPPED. Added worker coverage for skipped outcomes.
+- Engagement delivery reliability: the Web Push helper now reports attempted/successful/failed deliveries, removes expired subscriptions, and surfaces push-only failures for bounded retry; successful in-app delivery remains a valid fallback when push delivery fails. The engagement worker is also stopped during graceful server shutdown.\n- Authenticated workspace navigation now records activity through the engagement activity endpoint, resetting the inactivity cycle when a signed-in user moves between workspace modules. The worker remains feature-flagged and does not send unless separately enabled after migration and delivery verification.\n- Added an Admin Marketing Campaigns workspace with a single title/body/link composer, channel selection for in-app and email, live eligibility counts, explicit send confirmation, and campaign history. The server re-checks marketing opt-in and per-channel preferences, requires SMTP configuration for email, records per-channel outcomes, and restricts dispatch endpoints to the verified ADMIN role. The existing Notification Centre now lets each user separately opt into marketing and manage in-app, browser-push and email preferences by category; essential account/security messages remain separate.\n- Campaign dispatch currently sends immediately in bounded email batches; scheduled dispatch, durable campaign retry/queue processing, and end-to-end tests remain outstanding. The campaign schema migration now stores selected delivery channels. No production migration, campaign send, environment change, merge or deployment has occurred.
+- Engagement copy is currently approved static original copy, not generated by the AI provider. Authenticated workspace navigation records activity through `POST /api/engagement/activity`; the 12/24-hour worker remains disabled until the migration and delivery tests are approved.
+
+
+### Durable Admin campaign queue — implementation progress (27 December 2026)
+- Replaced synchronous campaign dispatch with a queued `202 Accepted` response. Each request requires an `Idempotency-Key`; a unique database index prevents a retried Admin request from creating a second campaign.
+- Added an additive migration for recipient queue leases, claim tokens, bounded retry timing and service-role-only atomic claim/finish RPCs. Concurrent workers use row locks with `SKIP LOCKED`; stale leases can be reclaimed.
+- Added a feature-flagged campaign worker. It rechecks each user's current marketing consent and selected channel preference immediately before delivery, writes in-app notifications with a deterministic recipient ID, and uses a stable email Message-ID for retry correlation.
+- Added unit tests for successful delivery, failure recording and graceful shutdown. The Admin composer now reports queued work instead of claiming immediate delivery.
+- **Important delivery semantics:** in-app writes are idempotent by notification ID. SMTP is an at-least-once external side effect; stable Message-ID helps trace/deduplicate but cannot guarantee exactly-once delivery if the SMTP provider accepts a message and the worker loses its acknowledgement.
+- **Still required before release:** run SQL migration tests against a production-shaped isolated PostgreSQL schema; add end-to-end API/consent/idempotency tests; validate retry/lease recovery and large-recipient batching; inspect campaign history aggregation; obtain explicit approval before applying migrations or enabling the worker. Scheduled campaign authoring is not implemented.
+- Worker flag: `ENABLE_VERITY_CAMPAIGN_WORKER=false` by default. No migration, live send, environment change, merge or deployment has occurred.
+
+
+### VERITY AI answer feedback foundation
+
+- Added optional helpful / not-helpful feedback on grounded assistant answers.
+- Feedback stores a one-way SHA-256 answer fingerprint, rating, optional reason, experience category, approved source path and timestamp; raw questions, answers and conversation transcripts are not persisted.
+- Visitor feedback is anonymous. Authenticated identity and experience are derived server-side. Database access is restricted to the service role.
+- Feedback is an evaluation signal only; it does not automatically publish knowledge, change retrieval behavior or train a model. Admin review and knowledge-management workflows remain future work.
+
+
+### AI workspace data questions
+
+The AI chat endpoint supports a limited first set of authenticated natural-language workspace questions about credential, verification and access-request totals. These use fixed, server-side, read-only count queries scoped to the verified user's role and organization access; the model never generates SQL. Graduate-role institution staff receive additional certificate aggregates only for approved institution rows returned by their authenticated Organization query under existing RLS, with Certificate counts independently constrained by Certificate RLS. Responses contain aggregate counts and a live-data timestamp, not certificate/student rows or document contents. Broader analytics, roster workflows and drill-downs remain gated on permission and isolation tests.
+
+Dedicated ADMIN-only read endpoints now provide fixed platform briefing metrics and a deterministic advisory alert for institution records created more than seven days ago that remain PENDING. The alert carries the source table, record ID, record creation timestamp and observation timestamp; it does not approve or mutate records. The Admin Copilot UI, additional alert types and runtime/API authorization tests remain outstanding.
