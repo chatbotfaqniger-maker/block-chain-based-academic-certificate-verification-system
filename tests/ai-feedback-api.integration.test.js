@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { createServer } from "node:http";
 
 const VISITOR_ANSWER = "How can I verify a certificate?";
@@ -85,7 +85,7 @@ after(async () => {
   await closeServer(supabaseMock);
 });
 
-const fingerprint = value => createHash("sha256").update(value).digest("hex");
+const fingerprint = value => createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update(value).digest("hex");
 const submit = (body, authorization) => fetch(`${apiBase}/api/ai/feedback`, {
   method: "POST",
   headers: {
@@ -112,6 +112,7 @@ test("anonymous helpful feedback stores only a fingerprint and approved deduplic
   assert.equal(row.rating, "HELPFUL");
   assert.equal(row.reason, null);
   assert.equal(row.messageFingerprint, fingerprint(VISITOR_ANSWER));
+  assert.notEqual(row.messageFingerprint, createHash("sha256").update(VISITOR_ANSWER).digest("hex"));
   assert.deepEqual(row.sourcePaths, ["docs/USER_GUIDE.md"]);
   assert.equal(Object.hasOwn(row, "answer"), false);
   assert.equal(JSON.stringify(row).includes(VISITOR_ANSWER), false);
