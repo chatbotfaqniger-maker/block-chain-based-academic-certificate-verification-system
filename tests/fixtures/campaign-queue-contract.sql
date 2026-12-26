@@ -6,6 +6,7 @@ create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
 create schema auth;
+grant usage on schema auth to service_role;
 create or replace function auth.role()
 returns text language sql stable
 as $$ select coalesce(current_setting('request.jwt.claim.role', true), '') $$;
@@ -78,6 +79,9 @@ insert into public."NotificationCampaign"
 values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','admin-test','Lease test','A test campaign body','PROCESSING',1),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','admin-test','Retry test','A retry campaign body','PROCESSING',1);
+update public."NotificationCampaign"
+   set "scheduledAt" = now() + interval '1 day'
+ where "id" = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 insert into public."NotificationCampaignRecipient"
   ("id","campaignId","userId","channel","status","attempts")
 values
@@ -144,6 +148,10 @@ begin
   if v_count <> 1 then
     raise exception 'campaign aggregate status/count was not updated';
   end if;
+
+  update public."NotificationCampaign"
+     set "scheduledAt" = now()
+   where "id" = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
   select * into v_retry
     from public.claim_verity_campaign_recipients(10, 900)
