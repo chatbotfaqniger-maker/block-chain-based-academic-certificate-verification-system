@@ -1,6 +1,7 @@
 name: VERITY build and test
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, feature/verity-durable-bulk-certificate-issuance, feat/institution-certificate-design-system, feat/certificate-pdf-rendering-engine, feat/complete-certificate-lifecycle]
   push:
