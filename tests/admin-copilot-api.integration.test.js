@@ -5,6 +5,21 @@ import { createServer } from "node:http";
 const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
 const GRADUATE_ID = "22222222-2222-4222-8222-222222222222";
 const calls = [];
+const marketingUsers = [
+  { id: "marketing-inapp", email: "inapp@example.test", fullName: "In-app recipient" },
+  { id: "marketing-email", email: "email@example.test", fullName: "Email recipient" },
+  { id: "marketing-opted-out", email: "optout@example.test", fullName: "Opted-out recipient" }
+];
+const marketingSettings = [
+  { userId: "marketing-inapp", marketingEnabled: true },
+  { userId: "marketing-email", marketingEnabled: true }
+];
+const marketingPreferences = [
+  { userId: "marketing-inapp", inAppEnabled: true, emailEnabled: true },
+  { userId: "marketing-email", inAppEnabled: false, emailEnabled: true }
+];
+const campaigns = [];
+const campaignRecipients = [];
 
 const supabaseMock = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -25,6 +40,10 @@ const supabaseMock = createServer(async (req, res) => {
 
   if (url.pathname === "/rest/v1/User" && req.method === "GET") {
     const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+    if (req.headers.authorization === "Bearer test-service-role-key" && !id) {
+      res.writeHead(200);
+      return res.end(JSON.stringify(marketingUsers));
+    }
     const role = id === ADMIN_ID ? "ADMIN" : id === GRADUATE_ID ? "GRADUATE" : null;
     if (!role) {
       res.writeHead(200);
@@ -38,6 +57,50 @@ const supabaseMock = createServer(async (req, res) => {
       role,
       institution: null
     }));
+  }
+
+
+  if (url.pathname === "/rest/v1/UserNotificationSettings" && req.method === "GET") {
+    res.writeHead(200);
+    return res.end(JSON.stringify(marketingSettings));
+  }
+
+  if (url.pathname === "/rest/v1/NotificationPreference" && req.method === "GET") {
+    res.writeHead(200);
+    return res.end(JSON.stringify(marketingPreferences));
+  }
+
+  if (url.pathname === "/rest/v1/NotificationCampaign" && req.method === "GET") {
+    const key = url.searchParams.get("idempotencyKey")?.replace(/^eq\\./, "");
+    if (key) {
+      const createdBy = url.searchParams.get("createdBy")?.replace(/^eq\\./, "");
+      const existing = campaigns.find(row => row.idempotencyKey === key && row.createdBy === createdBy) || null;
+      res.writeHead(200);
+      return res.end(JSON.stringify(existing));
+    }
+    res.writeHead(200);
+    return res.end(JSON.stringify([...campaigns].reverse()));
+  }
+
+  if (url.pathname === "/rest/v1/NotificationCampaign" && req.method === "POST") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    campaigns.push(JSON.parse(body));
+    res.writeHead(201);
+    return res.end();
+  }
+
+  if (url.pathname === "/rest/v1/NotificationCampaignRecipient" && req.method === "POST") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    campaignRecipients.push(...JSON.parse(body));
+    res.writeHead(201);
+    return res.end();
+  }
+
+  if (url.pathname === "/rest/v1/AuditEvent" && req.method === "POST") {
+    res.writeHead(201);
+    return res.end();
   }
 
   if (["/rest/v1/Organization", "/rest/v1/Certificate", "/rest/v1/Verification", "/rest/v1/CertificateAccessGrant"].includes(url.pathname)) {
@@ -86,10 +149,11 @@ await new Promise(resolve => supabaseMock.listen(0, "127.0.0.1", resolve));
 const supabasePort = supabaseMock.address().port;
 process.env.SUPABASE_URL = `http://127.0.0.1:${supabasePort}`;
 process.env.SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
 process.env.NODE_ENV = "test";
 process.env.VERITY_AI_ENABLED = "true";
 
-const { default: app } = await import("../server/index.js");
+const { default: app, isSafeCampaignPath } = await import("../server/index.js");
 const apiServer = app.listen(0, "127.0.0.1");
 await new Promise(resolve => apiServer.once("listening", resolve));
 const apiBase = `http://127.0.0.1:${apiServer.address().port}`;
@@ -159,6 +223,77 @@ test("Admin Copilot serves fixed read-only briefing and evidence-backed alerts t
     "Copilot endpoints must not perform data mutations");
 });
 
+
+
+test("Admin campaigns enforce role, eligibility, channel preferences and idempotent replay", async () => {
+  const noSession = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "VERITY update", body: "A platform announcement for users.", channels: ["IN_APP"] })
+  });
+  assert.equal(noSession.status, 401);
+
+  const nonAdmin = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST",
+    headers: { authorization: "Bearer graduate-test-token", "content-type": "application/json", "Idempotency-Key": "campaign-denied-001" },
+    body: JSON.stringify({ title: "VERITY update", body: "A platform announcement for users.", channels: ["IN_APP"] })
+  });
+  assert.equal(nonAdmin.status, 403);
+
+  const headers = { authorization: "Bearer admin-test-token", "content-type": "application/json" };
+  const preview = await fetch(`${apiBase}/api/admin/campaigns/preview`, { headers: { authorization: headers.authorization } });
+  assert.equal(preview.status, 200);
+  const estimate = await preview.json();
+  assert.deepEqual(estimate.eligible, { IN_APP: 1, EMAIL: 2 });
+  assert.equal(estimate.emailConfigured, false);
+
+  const body = { title: "VERITY update", body: "A platform announcement for opted-in users.", url: "/announcements", channels: ["IN_APP"] };
+  const sendHeaders = { ...headers, "Idempotency-Key": "campaign-test-001" };
+  const first = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST", headers: sendHeaders, body: JSON.stringify(body)
+  });
+  assert.equal(first.status, 202);
+  const firstResult = await first.json();
+  assert.equal(firstResult.queued, true);
+  assert.equal(firstResult.campaign.recipientCount, 1);
+  assert.equal(campaigns.length, 1);
+  assert.equal(campaignRecipients.length, 1);
+  assert.equal(campaignRecipients[0].userId, "marketing-inapp");
+  assert.equal(campaignRecipients[0].channel, "IN_APP");
+
+  const replay = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST", headers: sendHeaders, body: JSON.stringify(body)
+  });
+  assert.equal(replay.status, 202);
+  const replayResult = await replay.json();
+  assert.equal(replayResult.replayed, true);
+  assert.equal(replayResult.campaign.id, firstResult.campaign.id);
+  assert.equal(campaigns.length, 1, "replayed idempotency keys must not create another campaign");
+  assert.equal(campaignRecipients.length, 1, "replayed idempotency keys must not duplicate recipient rows");
+
+  const emailWithoutSmtp = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST",
+    headers: { ...headers, "Idempotency-Key": "campaign-email-001" },
+    body: JSON.stringify({ ...body, channels: ["EMAIL"] })
+  });
+  assert.equal(emailWithoutSmtp.status, 503);
+
+  const history = await fetch(`${apiBase}/api/admin/campaigns`, { headers: { authorization: headers.authorization } });
+  assert.equal(history.status, 200);
+  const historyResult = await history.json();
+  assert.equal(historyResult.campaigns.length, 1);
+  assert.equal(historyResult.campaigns[0].id, firstResult.campaign.id);
+});
+
+test("Admin campaign endpoint rejects unsafe destination paths before queue creation", async () => {
+  const response = await fetch(`${apiBase}/api/admin/campaigns/send`, {
+    method: "POST",
+    headers: { authorization: "Bearer admin-test-token", "content-type": "application/json", "Idempotency-Key": "campaign-unsafe-001" },
+    body: JSON.stringify({ title: "VERITY update", body: "A platform announcement for users.", url: "//external.example/path", channels: ["IN_APP"] })
+  });
+  assert.equal(response.status, 400);
+  assert.equal(campaigns.length, 1);
+});
 
 test("graduate institution-staff analytics uses only RLS-visible institution IDs and is not cacheable", async () => {
   const before = calls.length;
