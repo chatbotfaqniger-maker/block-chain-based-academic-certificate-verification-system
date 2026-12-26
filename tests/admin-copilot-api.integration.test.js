@@ -150,6 +150,7 @@ const supabasePort = supabaseMock.address().port;
 process.env.SUPABASE_URL = `http://127.0.0.1:${supabasePort}`;
 process.env.SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+for (const key of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"]) delete process.env[key];
 process.env.NODE_ENV = "test";
 process.env.VERITY_AI_ENABLED = "true";
 
