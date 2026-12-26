@@ -30,6 +30,9 @@ test("public verification endpoint limiter blocks requests after its per-IP allo
     const body = await third.json();
     assert.match(body.error, /too many verification requests/i);
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    // Node's fetch keeps HTTP connections alive; close them so the test runner exits.
+    const closed = new Promise(resolve => server.close(resolve));
+    server.closeAllConnections?.();
+    await closed;
   }
 });
