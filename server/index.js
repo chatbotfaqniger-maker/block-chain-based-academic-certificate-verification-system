@@ -2499,7 +2499,10 @@ app.post("/api/admin/campaigns/send",auth,roles("ADMIN"),run(async(q,s)=>{
  const b=adminCampaignInput.parse(q.body);
  const idempotencyKey=String(q.get("Idempotency-Key")||"").trim();
  if(idempotencyKey.length<8||idempotencyKey.length>128)return s.status(400).json({error:"A unique Idempotency-Key header (8–128 characters) is required."});
- if(b.url&&(!b.url.startsWith("/")||b.url.startsWith("//")||b.url.includes("\\\\")))return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
+ const campaignPath=b.url||"/";
+ let parsedCampaignPath;
+ try{parsedCampaignPath=new URL(campaignPath,"https://verity.invalid");}catch{}
+ if(!campaignPath.startsWith("/")||campaignPath.startsWith("//")||campaignPath.includes("\\")||/%5c/i.test(campaignPath)||parsedCampaignPath?.origin!=="https://verity.invalid")return s.status(400).json({error:"Campaign links must be relative VERITY application paths."});
  if(b.channels.includes("EMAIL")&&["SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASS","SMTP_FROM"].some(k=>!process.env[k]))return s.status(503).json({error:"Email campaign delivery is not configured. Configure the server-side SMTP settings first."});
  const db=createClient(SUPABASE_URL,SUPABASE_SERVER_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  const {data:existing,error:existingError}=await db.from("NotificationCampaign").select("id,title,status,recipientCount,sentCount,failedCount,skippedCount").eq("createdBy",q.user.id).eq("idempotencyKey",idempotencyKey).maybeSingle();
