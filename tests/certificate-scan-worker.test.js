@@ -85,7 +85,10 @@ test("scanner errors and indeterminate verdicts fail closed", async () => {
 
 test("ClamD client sends VERSION and framed INSTREAM bytes before accepting CLEAN", async t => {
   const seen = [];
+  const sockets = new Set();
   const server = net.createServer(socket => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
     let data = Buffer.alloc(0);
     socket.on("data", chunk => {
       data = Buffer.concat([data, chunk]);
@@ -114,7 +117,11 @@ test("ClamD client sends VERSION and framed INSTREAM bytes before accepting CLEA
     });
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(async () => {
+    // Destroy any TCP peers left by an assertion failure before awaiting close.
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => server.close(resolve));
+  });
   const scanner = createClamDScanner({ host: "127.0.0.1", port: server.address().port, timeoutMs: 2000 });
   const result = await scanner.scan(bytes, { jobId: "job-1", sha256 });
   assert.equal(result.verdict, "CLEAN");
