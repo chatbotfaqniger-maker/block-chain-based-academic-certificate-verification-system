@@ -312,7 +312,7 @@ app.post("/api/ai/feedback",aiChatLimiter,run(async(req,res)=>{
   }
   const sourcePaths=[...new Set(body.sourcePaths)].filter(source=>source==="docs/USER_GUIDE.md");
   // A keyed fingerprint prevents offline guessing of common assistant answers if the feedback table is exposed.
-  const messageFingerprint=crypto.createHmac("sha256",process.env.SUPABASE_SERVICE_ROLE_KEY).update(body.answer).digest("hex");
+  const messageFingerprint=crypto.createHmac("sha256",SUPABASE_SERVER_KEY).update(body.answer).digest("hex");
   const adminDb=makeServerClient();
   const {error}=await adminDb.from("AiFeedback").insert({
    id:crypto.randomUUID(),userId,experience,rating:body.rating,reason:body.reason||null,
