@@ -160,8 +160,12 @@ await new Promise(resolve => apiServer.once("listening", resolve));
 const apiBase = `http://127.0.0.1:${apiServer.address().port}`;
 
 after(async () => {
-  await new Promise(resolve => apiServer.close(resolve));
-  await new Promise(resolve => supabaseMock.close(resolve));
+  const closeServer = server => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections?.();
+  });
+  await closeServer(apiServer);
+  await closeServer(supabaseMock);
 });
 
 
